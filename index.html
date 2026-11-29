@@ -303,6 +303,32 @@
 
         .btn-remove { font-size:.7rem; padding:1px 7px; line-height:1.4; }
         #toast { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); background:rgba(15,23,42,.95); color:#f9d423; border:1px solid rgba(249,212,35,.5); border-radius:10px; padding:8px 16px; font-size:.85rem; font-weight:700; z-index:9999; display:none; max-width:80vw; text-align:center; }
+
+/* ===== Phone / small screen layout ===== */
+@media (max-width: 900px) {
+    html, body { height: auto; min-height: 100%; overflow-x: hidden; overflow-y: auto; }
+    .main-wrapper { height: auto; min-height: 100vh; padding: 8px 10px calc(12px + env(safe-area-inset-bottom)); }
+    .navbar-custom { padding: 6px 10px; margin-bottom: 8px !important; }
+    .navbar-custom .container-fluid { flex-wrap: wrap; gap: 6px; }
+    .waving-title { font-size: 1.05rem; letter-spacing: 1px; }
+    .videoke-layout { flex-direction: column; align-items: stretch; gap: 12px; }
+    .left-side, .right-side { width: 100%; flex: none; height: auto; pointer-events: auto; }
+    .left-side > .d-flex.justify-content-between { flex-wrap: wrap; gap: 6px; }
+    #current-song-title { max-width: 100% !important; }
+    .video-wrapper { border-radius: 12px; }
+    .no-song-overlay h2 { font-size: 1.3rem; }
+    .control-panel { margin-top: 8px; padding: 8px; }
+    .control-panel .btn-control { flex: 1 1 28%; min-width: 0; padding: 10px 4px; font-size: .8rem; }
+    .search-section, .queue-section { flex: none !important; }
+    .search-results-box { flex: none; max-height: 50vh; min-height: 100px; }
+    .right-queue-box { flex: none; max-height: 40vh; min-height: 80px; }
+    #live-search { font-size: 16px !important; }
+    .btn-select-song { padding: 9px 12px; font-size: .8rem; }
+    .btn-remove { padding: 5px 11px; font-size: .85rem; }
+    .song-img { width: 64px; height: 42px; }
+    .song-title-text, .queue-item-title { font-size: .85rem; }
+    #toast { max-width: 92vw; bottom: calc(12px + env(safe-area-inset-bottom)); }
+}
 </style>
 </head>
 <body>
