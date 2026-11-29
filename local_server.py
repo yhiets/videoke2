@@ -1,6 +1,6 @@
 """Optional local server (run on the videoke PC instead of Vercel).
 
-    pip install -r requirements.txt
+    pip install -r requirements-local.txt
     python local_server.py      ->  http://localhost:5000
 """
 import os
