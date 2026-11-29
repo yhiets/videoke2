@@ -1,1 +1,1 @@
-{"version":2,"functions":{"api/**/*.py":{"maxDuration":30}}}
+{"version":2,"framework":null,"functions":{"api/**/*.py":{"maxDuration":30}}}

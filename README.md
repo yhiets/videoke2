@@ -20,15 +20,15 @@
 
 ## Deploy sa Vercel
 1. I-upload sa GitHub at i-import sa Vercel. **Walang environment variables.** Puwede nang burahin ang Supabase.
-   - Sinadyang **walang `requirements.txt`** sa root: kapag may Flask doon, iisipin ng Vercel na Flask app ito at magfa-fail ang build (`FLASK_ENTRYPOINT_NOT_FOUND`). Stdlib lang ang `api/search.py`, walang kailangang i-install.
-2. Gamitin ang Vercel URL sa PC at phone (para parehong may `/api/search`).
+2. Walang `requirements.txt` at walang Flask sa project; stdlib lang ang Python code. Naka-set ang `"framework": null` sa `vercel.json`.
+3. Kung nag-error pa rin ng `FLASK_ENTRYPOINT_NOT_FOUND`: Vercel → Project → Settings → Build & Development Settings → **Framework Preset = Other**, tapos Redeploy.
+4. Gamitin ang Vercel URL sa PC at phone (para parehong may `/api/search`).
 
-## Local run (optional)
+## Local run (optional, walang i-install)
 ```
-pip install -r requirements-local.txt
-HOST=0.0.0.0 python local_server.py     # Windows: set HOST=0.0.0.0  tapos  python local_server.py
+python local_server.py
 ```
-Buksan sa PC gamit ang LAN IP (hal. `http://192.168.1.10:5000`), hindi `localhost`, para maabot ng phone.
+Para sa phone: `HOST=0.0.0.0 python local_server.py` (Windows: `set HOST=0.0.0.0` muna), tapos buksan sa PC gamit ang LAN IP (hal. `http://192.168.1.10:5000`), hindi `localhost`.
 
 ## Limitasyon
 - Kailangang bukas at online ang browser ng PC. Kailangan ng internet ang PC at phone.
