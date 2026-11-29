@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="tl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NinzZ Videoke System</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        html, body { 
+            height: 100vh; 
+            overflow: hidden; 
+            background: radial-gradient(circle at top, #141923 0%, #0b0d13 100%);
+            color: #ffffff; 
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; 
+        }
+        
+        .main-wrapper {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            padding: 12px 24px;
+        }
+
+        .navbar-custom {
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.7) 0%, rgba(15, 23, 42, 0.8) 100%);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 12px;
+            padding: 8px 16px;
+        }
+
+        .waving-title {
+            font-size: 1.35rem;
+            font-weight: 900;
+            letter-spacing: 2px;
+            background: linear-gradient(to right, #ff4e50, #f9d423, #e100ff, #00b4db, #ff4e50);
+            background-size: 200% auto;
+            color: transparent;
+            -webkit-background-clip: text;
+            background-clip: text;
+            animation: waveFlow 4s linear infinite, neonGlow 2s ease-in-out infinite alternate;
+            text-transform: uppercase;
+        }
+
+        @keyframes waveFlow {
+            0% { background-position: 0% center; }
+            100% { background-position: 200% center; }
+        }
+
+        @keyframes neonGlow {
+            from { filter: drop-shadow(0 0 2px rgba(249, 212, 35, 0.3)); }
+            to { filter: drop-shadow(0 0 8px rgba(225, 0, 255, 0.6)); }
+        }
+
+        .videoke-layout { 
+            display: flex; 
+            flex-direction: row; 
+            gap: 20px; 
+            align-items: flex-start; 
+            flex: 1; 
+            min-height: 0; 
+        }
+        
+        .left-side { 
+            flex: 10; 
+            min-width: 0; 
+            pointer-events: none; 
+            user-select: none;    
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+        } 
+        
+        .control-panel { 
+            background: rgba(30, 41, 59, 0.6);
+            backdrop-filter: blur(10px);
+            border-radius: 14px; 
+            padding: 12px; 
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            pointer-events: auto; 
+            margin-top: auto;
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+        }
+        
+        .right-side { 
+            width: 320px;
+            flex-shrink: 0; 
+            pointer-events: auto; 
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+            gap: 10px;
+        } 
+        
+        .video-wrapper { 
+            position: relative; 
+            width: 100%;
+            aspect-ratio: 16 / 9;
+            background: #000; 
+            border-radius: 16px; 
+            box-shadow: 0 0 35px rgba(225, 0, 255, 0.25), 0 0 15px rgba(0, 180, 219, 0.2); 
+            border: 2px solid rgba(255, 255, 255, 0.1); 
+            overflow: hidden;
+        }
+        .video-wrapper iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; z-index: 1; }
+        
+        .no-song-overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle, #101726 0%, #070a12 100%);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+            color: #f9d423;
+            text-shadow: 0 0 20px rgba(249, 212, 35, 0.5);
+        }
+        .no-song-overlay h2 { font-size: 2.2rem; font-weight: 900; letter-spacing: 2px; }
+        
+        .btn-control { 
+            font-weight: 800; 
+            min-width: 95px; 
+            letter-spacing: 1px;
+            border-radius: 8px;
+            transition: all 0.2s ease;
+        }
+        .btn-control:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(255,255,255,0.1); }
+        
+        .search-container-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(15, 23, 42, 0.4);
+            padding: 4px 8px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .vip-switch-wrapper {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .switch-label-text {
+            font-size: 0.62rem;
+            font-weight: 800;
+            color: #a0aec0;
+            letter-spacing: 0.5px;
+            margin-bottom: 2px;
+            text-transform: uppercase;
+        }
+        .vip-toggle {
+            position: relative;
+            display: inline-block;
+            width: 52px;
+            height: 26px;
+        }
+        .vip-toggle input { opacity: 0; width: 0; height: 0; }
+        .vip-slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: #334155;
+            transition: .3s;
+            border-radius: 34px;
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+        .vip-slider:before {
+            position: absolute;
+            content: "➕";
+            font-size: 0.65rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 20px; width: 20px;
+            left: 3px; bottom: 2px;
+            background-color: #f9d423;
+            transition: .3s;
+            border-radius: 50%;
+        }
+        .vip-toggle input:checked + .vip-slider {
+            background-color: rgba(255, 78, 80, 0.2);
+            border-color: #ff4e50;
+            box-shadow: 0 0 8px rgba(255, 78, 80, 0.4);
+        }
+        .vip-toggle input:checked + .vip-slider:before {
+            transform: translateX(24px);
+            content: "⭐";
+            background-color: #ff4e50;
+        }
+
+        .top-queue-container { 
+            background: rgba(15, 23, 42, 0.6); 
+            border: 1px dashed rgba(249, 212, 35, 0.4); 
+            border-radius: 10px; 
+            padding: 8px 14px; 
+            display: flex; 
+            align-items: center; 
+            gap: 10px; 
+            overflow-x: auto; 
+            min-height: 45px; 
+        }
+        .top-queue-badge { 
+            background: rgba(30, 41, 59, 0.8); 
+            border: 1px solid rgba(255, 255, 255, 0.1); 
+            border-radius: 8px; 
+            padding: 4px 10px; 
+            font-size: 0.8rem; 
+            color: #f9d423; 
+            white-space: nowrap; 
+            max-width: 190px; 
+            overflow: hidden; 
+            text-overflow: ellipsis; 
+            display: flex; 
+            align-items: center; 
+            gap: 6px; 
+        }
+        .badge-is-vip {
+            border: 1px solid rgba(255, 78, 80, 0.6) !important;
+            box-shadow: 0 0 8px rgba(255, 78, 80, 0.3);
+            color: #ff6b6b !important;
+        }
+        
+        .search-results-box { 
+            flex: 1; 
+            min-height: 120px; 
+            overflow-y: auto; 
+            background: rgba(15, 23, 42, 0.5); 
+            border-radius: 10px; 
+            padding: 8px; 
+            border: 1px solid rgba(255, 255, 255, 0.08); 
+        }
+        .right-queue-box { 
+            flex: 1; 
+            min-height: 120px; 
+            overflow-y: auto; 
+            background: rgba(15, 23, 42, 0.5); 
+            border: 1px solid rgba(255, 255, 255, 0.08); 
+            border-radius: 10px; 
+            padding: 6px; 
+        }
+        
+        .result-item { 
+            border-bottom: 1px solid rgba(255,255,255,0.04); 
+            padding: 8px 4px; 
+            display: flex; 
+            align-items: center; 
+            gap: 8px; 
+            border-radius: 6px;
+        }
+        .result-item:hover { background: rgba(255, 255, 255, 0.02); }
+        .song-img { width: 52px; height: 34px; object-fit: cover; border-radius: 6px; border: 1px solid rgba(255,255,255,0.1); flex-shrink: 0; }
+        .song-title-text { font-size: 0.78rem; font-weight: 600; line-height: 1.3; color: #e2e8f0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; flex: 1; }
+        
+        .btn-select-song {
+            font-size: 0.72rem;
+            font-weight: 800;
+            padding: 6px 12px;
+            border-radius: 6px;
+            border: none;
+            cursor: pointer;
+            background: #1e293b;
+            color: #f9d423;
+            border: 1px solid rgba(249, 212, 35, 0.3);
+            transition: all 0.2s ease;
+            flex-shrink: 0;
+        }
+        .btn-select-song:hover {
+            background: #f9d423;
+            color: #000;
+            transform: scale(1.03);
+        }
+
+        .queue-item-compact { 
+            display: flex; 
+            align-items: center; 
+            justify-content: space-between; 
+            gap: 6px; 
+            background: rgba(30, 41, 59, 0.5); 
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            padding: 6px 10px; 
+            margin-bottom: 5px; 
+            border-radius: 8px; 
+        }
+        .queue-item-compact.vip-border {
+            border: 1px solid rgba(255, 78, 80, 0.5);
+            background: linear-gradient(90deg, rgba(255, 78, 80, 0.12) 0%, rgba(30, 41, 59, 0.5) 100%);
+        }
+        .queue-item-title { font-size: 0.78rem; font-weight: 600; color: #f9d423; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+        .queue-item-title.vip-text { color: #ff6b6b !important; }
+
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.15); border-radius: 10px; }
+    
+        .song-unavailable { opacity: .38; filter: grayscale(1); cursor: not-allowed !important; }
+        .song-unavailable .btn-select-song { background:#596273 !important; border-color:#596273 !important; color:#cbd5e1 !important; cursor:not-allowed !important; }
+        .song-status { display:block; font-size:.68rem; color:#94a3b8; margin-top:3px; }
+        .song-unavailable .song-status { color:#fca5a5; font-weight:700; }
+
+        .btn-remove { font-size:.7rem; padding:1px 7px; line-height:1.4; }
+        #toast { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); background:rgba(15,23,42,.95); color:#f9d423; border:1px solid rgba(249,212,35,.5); border-radius:10px; padding:8px 16px; font-size:.85rem; font-weight:700; z-index:9999; display:none; max-width:80vw; text-align:center; }
+</style>
+</head>
+<body>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<div class="main-wrapper">
+    <nav class="navbar navbar-custom shadow mb-3">
+        <div class="container-fluid d-flex justify-content-between align-items-center py-0">
+            <span class="waving-title">🎤 NinzZ VIDEOKE SYSTEM</span>
+            <span id="remote-badge" class="badge bg-secondary px-3 py-2 shadow-sm" style="font-weight:700; letter-spacing:0.5px;">📱 REMOTE: STARTING...</span>
+        </div>
+    </nav>
+
+    <div class="videoke-layout">
+        
+        <div class="left-side">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h6 class="text-warning mb-0 fw-bold" style="letter-spacing:1px;">📺 NOW PLAYING</h6>
+                <div id="current-song-title" class="badge bg-dark border border-secondary text-warning px-3 py-2 shadow-sm" style="font-size: 0.9rem; max-width: 550px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Wala Pang Kumakanta</div>
+            </div>
+
+            <div class="mb-3">
+                <div class="top-queue-container shadow-sm" id="top-queue-bar">
+                    <span class="text-muted small fw-bold me-1" style="font-size:0.75rem; letter-spacing:0.5px;">NEXT UP:</span>
+                    <div class="text-muted small italic" style="font-size:0.75rem;">Walang kasunod na kanta...</div>
+                </div>
+            </div>
+            
+            <div class="video-wrapper mb-2" id="main-video-container">
+                <div id="player-overlay" class="no-song-overlay">
+                    <h2 class="mb-1">🎤 NO SONG SELECTED</h2>
+                    <p class="mb-0 text-center px-3 small text-muted">Mag-search sa kanan at i-reserve ang kanta!</p>
+                </div>
+                <div id="player-frame-holder" style="width:100%; height:100%;"></div>
+            </div>
+
+            <div class="control-panel d-flex justify-content-center align-items-center flex-wrap gap-2 shadow">
+                <button class="btn btn-warning btn-control btn-sm shadow-sm" onclick="playVideo()">▶ PLAY</button>
+                <button class="btn btn-light btn-control btn-sm shadow-sm" onclick="pauseVideo()">⏸ PAUSE</button>
+                <button class="btn btn-danger btn-control btn-sm shadow-sm" onclick="stopVideo()">⏹ STOP</button>
+                <button class="btn btn-info btn-control btn-sm text-white shadow-sm" onclick="playNext()">⏭ NEXT</button>
+                <button class="btn btn-outline-warning btn-control btn-sm shadow-sm" onclick="changeVolume(-10)">🔉 VOL −</button>
+                <span id="volume-level" class="badge bg-dark border border-secondary text-warning px-2 py-2" style="min-width:58px;">100%</span>
+                <button class="btn btn-outline-warning btn-control btn-sm shadow-sm" onclick="changeVolume(10)">🔊 VOL +</button>
+                <button class="btn btn-success btn-control btn-sm text-white shadow-sm" onclick="toggleFullScreen()">📺 FULL SCREEN</button>
+            </div>
+        </div>
+
+        <div class="right-side">
+            <div class="d-grid">
+                <button class="btn btn-outline-warning fw-bold btn-sm py-1 shadow-sm" type="button" onclick="toggleQRCode()" style="font-size: 0.75rem; border-radius:8px;">📱 PHONE REMOTE (QR)</button>
+            </div>
+            <div id="qr-box-container" class="text-center shadow" style="display:none; background:rgba(30,41,59,0.95); border:1px solid #f9d423; border-radius:12px; padding:10px;">
+                <h6 class="text-warning mb-1" style="font-size: 0.75rem;">📱 I-SCAN GAMIT ANG PHONE</h6>
+                <img id="qr-img" alt="QR" class="bg-white p-1 rounded" style="width:150px;height:150px;image-rendering:pixelated;display:none;">
+                <div id="qr-fallback" class="small text-muted" style="font-size:.7rem;"></div>
+                <div class="small mt-1" style="font-size:.78rem;">PIN: <b id="qr-pin" class="text-warning" style="letter-spacing:2px;">------</b></div>
+                <div id="qr-url" class="text-muted" style="font-size:.6rem;word-break:break-all;"></div>
+                <div id="qr-warn" class="text-danger" style="font-size:.65rem;"></div>
+                <div class="text-muted mt-1" style="font-size:.62rem;">Ang may QR/PIN ay makakagamit ng remote. Pindutin ang Reset para putulin ang lahat ng phone.</div>
+                <button type="button" class="btn btn-outline-danger btn-sm py-0 mt-1" style="font-size:.7rem;" onclick="resetRemote()">🔄 Reset QR/PIN</button>
+            </div>
+
+            <div class="search-section d-flex flex-column" style="min-height:0; flex:1.2; gap:4px;">
+                <h6 class="text-warning mb-0 fw-bold" style="font-size: 0.85rem; letter-spacing:0.5px;">🔍 LIVE SEARCH</h6>
+                
+                <div class="search-container-row">
+                    <input type="text" id="live-search" class="form-control form-control-sm bg-dark text-white border-0 py-2" style="font-size:0.8rem; border-radius:6px;" placeholder="Maghanap ng kanta..." maxlength="100" autocomplete="off" oninput="instantSearch(this.value)">
+                    
+                    <div class="vip-switch-wrapper" title="I-on para sumingit sa pila (VIP Mode)">
+                        <span class="switch-label-text" id="switch-status-label">Normal</span>
+                        <label class="vip-toggle">
+                            <input type="checkbox" id="vip-mode-toggle" onchange="updateSwitchLabel(this)">
+                            <span class="vip-slider"></span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="search-results-box shadow" id="results-box"></div>
+            </div>
+
+            <div class="queue-section d-flex flex-column" style="min-height:0; flex:1; gap:4px;">
+                <div class="d-flex justify-content-between align-items-center">
+                    <h6 class="text-info mb-0 fw-bold" style="font-size: 0.85rem; letter-spacing:0.5px;">📋 RESERVATION QUEUE</h6>
+                    <button type="button" class="btn btn-outline-danger btn-sm py-0" style="font-size:0.7rem;" onclick="clearQueue()">🗑 Clear</button>
+                </div>
+                <div class="right-queue-box shadow" id="compact-queue-list">
+                    <div class="text-center text-muted p-2 small" style="font-size:0.75rem;">Walang nakapila...</div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script>
+'use strict';
+
+/* ============================================================
+   NinzZ Videoke - browser-only queue (walang database)
+   Queue is kept in localStorage of the videoke PC's browser.
+   ============================================================ */
+const QUEUE_KEY = 'ninz_videoke_queue_v1';
+const NOW_KEY = 'ninz_videoke_now_v1';
+const MAX_QUEUE = 100;
+const ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const SKIPPABLE_ERRORS = [2, 100, 101, 150]; // definite "cannot play" errors -> auto-skip
+
+let queue = [];
+let nowPlaying = null;
+let ytPlayer = null;
+let currentVolume = 100;
+let searchTimer = null, searchSeq = 0, searchAbort = null;
+let loadToken = 0, skipTimer = null, ytApiPromise = null, toastTimer = null;
+const notPlayableVideoIds = new Set(); // learned at runtime (error 100/101/150)
+
+/* ---------- storage helpers (never throw) ---------- */
+function loadJSON(key) {
+    try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; }
+    catch (e) { return null; }
+}
+function saveJSON(key, value) {
+    try {
+        if (value === null || value === undefined) localStorage.removeItem(key);
+        else localStorage.setItem(key, JSON.stringify(value));
+        return true;
+    } catch (e) { console.warn('Storage unavailable, queue lives in memory only:', e.message); return false; }
+}
+function newUid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+function cleanSong(s) {
+    if (!s || typeof s !== 'object') return null;
+    const id = String(s.video_id || '');
+    if (!ID_RE.test(id)) return null;
+    return {
+        uid: String(s.uid || newUid()),
+        title: String(s.title || 'Untitled').slice(0, 200),
+        video_id: id,
+        is_vip: !!s.is_vip,
+        created_at: Number(s.created_at) || Date.now()
+    };
+}
+function loadQueue() {
+    const a = loadJSON(QUEUE_KEY);
+    queue = Array.isArray(a) ? a.map(cleanSong).filter(Boolean).slice(0, MAX_QUEUE) : [];
+}
+function saveQueue() { saveJSON(QUEUE_KEY, queue); }
+
+/* ---------- small UI helpers ---------- */
+function notify(msg) {
+    const t = document.getElementById('toast');
+    if (!t) return;
+    t.textContent = msg; t.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.style.display = 'none'; }, 4000);
+}
+function setNowTitle(text) {
+    const t = document.getElementById('current-song-title');
+    if (t) t.textContent = text;
+}
+function setOverlay(show) {
+    const o = document.getElementById('player-overlay');
+    if (o) o.style.setProperty('display', show ? 'flex' : 'none', 'important');
+}
+function updateSwitchLabel(c) {
+    const l = document.getElementById('switch-status-label');
+    if (!l) return;
+    l.innerText = c.checked ? 'VIP Mode' : 'Normal';
+    l.style.color = c.checked ? '#ff4e50' : '#a0aec0';
+}
+function toggleFullScreen() {
+    try {
+        if (!document.fullscreenElement) {
+            const p = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+            if (p && p.catch) p.catch(() => {});
+        } else {
+            const p = document.exitFullscreen && document.exitFullscreen();
+            if (p && p.catch) p.catch(() => {});
+        }
+    } catch (e) { /* ignore */ }
+}
+
+/* ---------- YouTube player ---------- */
+function loadYouTubeApi() {
+    if (window.YT && window.YT.Player) return Promise.resolve();
+    if (ytApiPromise) return ytApiPromise;
+    ytApiPromise = new Promise((resolve, reject) => {
+        const prev = window.onYouTubeIframeAPIReady;
+        const script = document.createElement('script');
+        const fail = (msg) => { clearTimeout(timer); ytApiPromise = null; script.remove(); reject(new Error(msg)); };
+        const timer = setTimeout(() => fail('YouTube API timeout'), 15000);
+        window.onYouTubeIframeAPIReady = () => {
+            clearTimeout(timer);
+            try { if (typeof prev === 'function') prev(); } catch (e) { /* ignore */ }
+            resolve();
+        };
+        script.src = 'https://www.youtube.com/iframe_api';
+        script.onerror = () => fail('YouTube API failed to load');
+        document.head.appendChild(script);
+    });
+    return ytApiPromise;
+}
+
+function destroyPlayer() {
+    if (ytPlayer) { try { ytPlayer.destroy(); } catch (e) { /* ignore */ } ytPlayer = null; }
+}
+
+async function loadIframeVideo(id, autoplay) {
+    const token = ++loadToken;
+    clearTimeout(skipTimer);
+    destroyPlayer();
+    const holder = document.getElementById('player-frame-holder');
+    holder.innerHTML = '<div id="active-yt-player" style="width:100%;height:100%;"></div>';
+    try {
+        await loadYouTubeApi();
+        if (token !== loadToken) return; // a newer song was requested meanwhile
+        if (!(window.YT && YT.Player)) throw new Error('YouTube Player API unavailable');
+        const vars = { autoplay: autoplay ? 1 : 0, controls: 1, rel: 0, playsinline: 1 };
+        if (/^https?:$/.test(location.protocol)) vars.origin = location.origin;
+        const p = new YT.Player('active-yt-player', {
+            width: '100%', height: '100%', videoId: id, playerVars: vars,
+            events: {
+                onReady: () => { if (ytPlayer === p) { try { p.setVolume(currentVolume); } catch (e) { /* ignore */ } } },
+                onError: (ev) => { if (ytPlayer === p) handleYouTubeError(id, Number(ev.data)); },
+                onStateChange: (ev) => {
+                    if (ytPlayer === p && window.YT && ev.data === YT.PlayerState.ENDED) playNext();
+                }
+            }
+        });
+        ytPlayer = p;
+    } catch (err) {
+        console.error('Unable to initialize YouTube player:', err);
+        if (token === loadToken && nowPlaying) {
+            setNowTitle(nowPlaying.title + ' — Hindi ma-load ang YouTube player. Check internet, tapos pindutin ang ▶ PLAY.');
+        }
+    }
+}
+
+function markVideoNotPlayable(videoId) {
+    notPlayableVideoIds.add(String(videoId));
+    document.querySelectorAll('[data-video-id]').forEach(item => {
+        if (item.dataset.videoId !== String(videoId)) return;
+        item.classList.add('song-unavailable');
+        const b = item.querySelector('button');
+        const st = item.querySelector('.song-status');
+        if (b) { b.disabled = true; b.textContent = '🚫 Not Playable'; }
+        if (st) st.textContent = 'Hindi pinapayagan i-play dito (YouTube error 100/101/150)';
+    });
+}
+
+function handleYouTubeError(videoId, code) {
+    console.warn('YouTube Player error:', code, 'Video:', videoId);
+    if (!nowPlaying || nowPlaying.video_id !== videoId) return;
+    const title = nowPlaying.title;
+    if ([100, 101, 150].includes(code)) markVideoNotPlayable(videoId);
+    if (SKIPPABLE_ERRORS.includes(code)) {
+        setNowTitle(title + ' — HINDI MA-PLAY, ililipat sa susunod...');
+        notify('Hindi ma-play: ' + title);
+        skipTimer = setTimeout(() => { if (nowPlaying && nowPlaying.video_id === videoId) playNext(); }, 2500);
+    } else {
+        // Possibly temporary (network/player). Do NOT throw away the reservation.
+        setNowTitle(title + ' — PLAYBACK ERROR (' + code + '). Pindutin ang ▶ PLAY o ⏭ NEXT.');
+    }
+}
+
+/* ---------- player controls ---------- */
+function startSong(song, autoplay) {
+    nowPlaying = song;
+    saveJSON(NOW_KEY, song);
+    setOverlay(false);
+    setNowTitle(song.title);
+    loadIframeVideo(song.video_id, autoplay);
+    queueBroadcast();
+}
+function playVideo() {
+    if (ytPlayer && typeof ytPlayer.playVideo === 'function') { ytPlayer.playVideo(); return; }
+    if (nowPlaying && !ytPlayer) { loadIframeVideo(nowPlaying.video_id, true); return; }
+    if (!nowPlaying) playNext();
+}
+function pauseVideo() {
+    if (ytPlayer && typeof ytPlayer.pauseVideo === 'function') ytPlayer.pauseVideo();
+}
+function stopVideo() {
+    loadToken++; // cancel any pending player creation
+    clearTimeout(skipTimer);
+    destroyPlayer();
+    document.getElementById('player-frame-holder').innerHTML = '';
+    setOverlay(true);
+    setNowTitle('Wala Pang Kumakanta');
+    nowPlaying = null;
+    saveJSON(NOW_KEY, null);
+    queueBroadcast();
+}
+function playNext() {
+    clearTimeout(skipTimer);
+    while (queue.length && notPlayableVideoIds.has(queue[0].video_id)) {
+        const bad = queue.shift();
+        notify('Na-skip (hindi playable): ' + bad.title);
+    }
+    if (!queue.length) { saveQueue(); stopVideo(); updatePlaylistUI(); return; }
+    const s = queue.shift();
+    saveQueue();
+    startSong(s, true);
+    updatePlaylistUI();
+}
+function updateVolumeLabel() {
+    const el = document.getElementById('volume-level');
+    if (el) el.textContent = currentVolume + '%';
+}
+function changeVolume(delta) {
+    currentVolume = Math.max(0, Math.min(100, currentVolume + delta));
+    updateVolumeLabel();
+    queueBroadcast();
+    if (ytPlayer && typeof ytPlayer.setVolume === 'function') { try { ytPlayer.setVolume(currentVolume); } catch (e) { /* ignore */ } }
+}
+
+/* ---------- queue ---------- */
+function reserveSong(title, id, isVip) {
+    if (!ID_RE.test(String(id))) return false;
+    if (notPlayableVideoIds.has(String(id))) { notify('Hindi playable ang kantang ito.'); return false; }
+    if (queue.length >= MAX_QUEUE) { notify('Puno na ang pila (' + MAX_QUEUE + ').'); return false; }
+    const item = cleanSong({ uid: newUid(), title: title, video_id: id, is_vip: !!isVip, created_at: Date.now() });
+    if (!item) return false;
+    if (item.is_vip) queue.unshift(item); else queue.push(item); // VIP always ahead of normal
+    saveQueue();
+    updatePlaylistUI();
+    if (!nowPlaying) playNext(); // nothing playing -> start right away
+    return true;
+}
+function removeFromQueue(uid) {
+    queue = queue.filter(s => s.uid !== uid);
+    saveQueue();
+    updatePlaylistUI();
+}
+function clearQueue() {
+    if (!queue.length) return;
+    if (!confirm('Burahin lahat ng nakapilang kanta?')) return;
+    queue = [];
+    saveQueue();
+    updatePlaylistUI();
+}
+function updatePlaylistUI() {
+    const top = document.getElementById('top-queue-bar');
+    const box = document.getElementById('compact-queue-list');
+    queueBroadcast();
+    if (!top || !box) return;
+    top.innerHTML = ''; box.innerHTML = '';
+    const lab = document.createElement('span');
+    lab.className = 'text-warning small fw-bold me-1';
+    lab.textContent = 'NEXT UP:';
+    top.append(lab);
+    if (!queue.length) {
+        top.append('Walang kasunod na kanta...');
+        box.textContent = 'Walang nakapilang kanta.';
+        return;
+    }
+    queue.slice(0, 5).forEach((s, i) => {
+        const b = document.createElement('div');
+        b.className = 'top-queue-badge shadow-sm' + (s.is_vip ? ' badge-is-vip' : '');
+        b.textContent = (i + 1) + '. ' + (s.is_vip ? '⭐ ' : '') + s.title;
+        top.append(b);
+    });
+    queue.forEach((s, i) => {
+        const row = document.createElement('div');
+        row.className = 'queue-item-compact shadow-sm' + (s.is_vip ? ' vip-border' : '');
+        const n = document.createElement('span');
+        n.className = 'badge ' + (s.is_vip ? 'bg-danger' : 'bg-secondary');
+        n.textContent = i + 1;
+        const t = document.createElement('div');
+        t.className = 'queue-item-title' + (s.is_vip ? ' vip-text' : '');
+        t.textContent = (s.is_vip ? '[VIP] ' : '') + s.title;
+        const rm = document.createElement('button');
+        rm.className = 'btn btn-outline-danger btn-remove';
+        rm.textContent = '✕';
+        rm.onclick = () => removeFromQueue(s.uid);
+        row.append(n, t, rm);
+        box.append(row);
+    });
+}
+
+/* ---------- search (only verified-playable songs can be reserved) ---------- */
+const REASON_TEXT = {
+    embed_disabled: 'Bawal i-embed ng owner — hindi mape-play dito',
+    unavailable: 'Private / tinanggal / hindi available',
+    live: 'Live stream o premiere — hindi puwede sa pila',
+    unverified: 'Hindi ma-verify kung playable — i-search ulit'
+};
+
+function showSearchHint() {
+    const box = document.getElementById('results-box');
+    if (box) box.textContent = 'I-type ang title o singer sa taas para maghanap.';
+}
+
+function instantSearch(q) {
+    clearTimeout(searchTimer);
+    if (searchAbort) { searchAbort.abort(); searchAbort = null; }
+    const seq = ++searchSeq; // invalidates any older in-flight search
+    const box = document.getElementById('results-box');
+    q = String(q || '').trim();
+    if (!q) { showSearchHint(); return; }
+    searchTimer = setTimeout(async () => {
+        box.textContent = 'Naghahanap at nagve-verify kung playable...';
+        const ctrl = new AbortController();
+        searchAbort = ctrl;
+        try {
+            const r = await fetch('/api/search?q=' + encodeURIComponent(q), { signal: ctrl.signal });
+            const d = await r.json().catch(() => null);
+            if (seq !== searchSeq) return;
+            if (!r.ok || !d || !Array.isArray(d.results)) throw new Error((d && d.error) || 'Search failed');
+            renderSearchResults(box, d.results);
+        } catch (e) {
+            if (e.name === 'AbortError' || seq !== searchSeq) return;
+            box.textContent = 'May error sa YouTube search. Subukan ulit.';
+        }
+    }, 400);
+}
+
+function renderSearchResults(box, songs) {
+    box.innerHTML = '';
+    let shown = 0;
+    songs.forEach(song => {
+        const id = String((song && song.id) || '');
+        if (!ID_RE.test(id)) return;
+        shown++;
+        const title = String(song.title || '').trim() || '(walang title)';
+        const item = document.createElement('div');
+        item.className = 'result-item';
+        item.dataset.videoId = id;
+        const im = document.createElement('img');
+        im.src = 'https://i.ytimg.com/vi/' + id + '/mqdefault.jpg';
+        im.className = 'song-img';
+        im.alt = '';
+        const info = document.createElement('div');
+        info.style.flex = '1'; info.style.minWidth = '0';
+        const t = document.createElement('span');
+        t.className = 'song-title-text';
+        t.textContent = title;
+        const status = document.createElement('small');
+        status.className = 'song-status';
+        const b = document.createElement('button');
+        b.className = 'btn-select-song';
+        b.type = 'button';
+
+        const runtimeBlocked = notPlayableVideoIds.has(id);
+        if (song.playable === true && !runtimeBlocked) {
+            status.textContent = (song.duration ? song.duration + ' • ' : '') + 'Verified playable ✔';
+            b.textContent = '🎤 Reserve';
+            b.onclick = () => onReserveClick(b, title, id);
+        } else {
+            item.classList.add('song-unavailable');
+            b.disabled = true;
+            if (runtimeBlocked) {
+                status.textContent = 'Hindi pinapayagan i-play dito (YouTube error 100/101/150)';
+                b.textContent = '🚫 Not Playable';
+            } else if (song.playable === false) {
+                status.textContent = REASON_TEXT[song.reason] || 'Hindi mape-play';
+                b.textContent = '🚫 Not Playable';
+            } else {
+                status.textContent = REASON_TEXT.unverified;
+                b.textContent = '⏳ Unverified';
+            }
+        }
+        info.append(t, status);
+        item.append(im, info, b);
+        box.append(item);
+    });
+    if (!shown) box.textContent = 'Walang nahanap.';
+}
+
+function onReserveClick(btn, title, id) {
+    if (btn.disabled) return;
+    const vip = !!(document.getElementById('vip-mode-toggle') || {}).checked;
+    btn.disabled = true; // guards against accidental double-click
+    const ok = reserveSong(title, id, vip);
+    btn.textContent = ok ? '✔ Naidagdag' : '🎤 Reserve';
+    setTimeout(() => {
+        if (!btn.isConnected || notPlayableVideoIds.has(id)) return;
+        btn.disabled = false;
+        btn.textContent = '🎤 Reserve';
+    }, 1200);
+}
+
+/* ---------- init ---------- */
+window.addEventListener('storage', (e) => {
+    if (e.key === QUEUE_KEY) { loadQueue(); updatePlaylistUI(); } // another tab changed the queue
+});
+window.addEventListener('DOMContentLoaded', () => {
+    loadQueue();
+    updateVolumeLabel();
+    showSearchHint();
+    const saved = cleanSong(loadJSON(NOW_KEY));
+    if (saved) {
+        startSong(saved, false); // restore the song that was playing before refresh (no autoplay)
+        notify('Naibalik ang kantang tumutugtog. Pindutin ang ▶ PLAY.');
+    }
+    updatePlaylistUI();
+    roomInfo = loadRoom();
+    refreshQr();
+    startRemote();
+});
+
+/* ============================================================
+   Phone remote (direct phone <-> PC via WebRTC / PeerJS)
+   - Queue and playback stay on this PC. The phone only sends
+     commands and reservations.
+   - PeerJS' public server only introduces the two devices;
+     song data/commands go directly between them.
+   - Every message is validated here. Songs reserved from a
+     phone are re-verified with the server before being queued.
+   ============================================================ */
+const ROOM_KEY = 'ninz_videoke_room_v1';
+const REMOTE_CMDS = ['play', 'pause', 'stop', 'next', 'volume_up', 'volume_down'];
+const MAX_REMOTES = 5;
+let peer = null, roomInfo = null, peerRetry = 0, peerRetryTimer = null, broadcastQueued = false;
+let remoteConns = [];
+let pinFails = [];
+
+function randStr(n, chars) {
+    const a = new Uint32Array(n);
+    crypto.getRandomValues(a);
+    return Array.from(a, x => chars[x % chars.length]).join('');
+}
+function newRoom() {
+    const r = { room: 'ninzvk-' + randStr(12, 'abcdefghijklmnopqrstuvwxyz0123456789'), pin: randStr(6, '0123456789') };
+    saveJSON(ROOM_KEY, r);
+    return r;
+}
+function loadRoom() {
+    const r = loadJSON(ROOM_KEY);
+    if (r && /^ninzvk-[a-z0-9]{12}$/.test(String(r.room)) && /^\d{6}$/.test(String(r.pin))) return { room: r.room, pin: r.pin };
+    return newRoom();
+}
+function remoteUrl() {
+    return location.origin + '/remote.html#room=' + roomInfo.room + '&pin=' + roomInfo.pin;
+}
+function authedConns() { return remoteConns.filter(c => c.__auth); }
+
+function setRemoteBadge() {
+    const b = document.getElementById('remote-badge');
+    if (!b) return;
+    const online = peer && peer.open;
+    if (!online) { b.className = 'badge bg-secondary px-3 py-2 shadow-sm'; b.textContent = '📱 REMOTE: OFFLINE'; return; }
+    const n = authedConns().length;
+    b.className = 'badge ' + (n ? 'bg-success' : 'bg-primary') + ' px-3 py-2 shadow-sm';
+    b.textContent = '📱 REMOTE: ' + (n ? n + ' CONNECTED' : 'READY');
+}
+
+function toggleQRCode() {
+    const q = document.getElementById('qr-box-container');
+    q.style.display = q.style.display === 'block' ? 'none' : 'block';
+}
+function refreshQr() {
+    if (!roomInfo) return;
+    const url = remoteUrl();
+    const img = document.getElementById('qr-img');
+    const fb = document.getElementById('qr-fallback');
+    document.getElementById('qr-pin').textContent = roomInfo.pin;
+    document.getElementById('qr-url').textContent = location.origin + '/remote.html  (Room: ' + roomInfo.room + ')';
+    document.getElementById('qr-warn').textContent = /^(localhost|127\.|\[?::1)/.test(location.hostname)
+        ? 'Naka-localhost ang PC page: hindi ito maaabot ng phone. Buksan gamit ang LAN IP o Vercel URL.' : '';
+    img.style.display = 'none'; fb.textContent = '';
+    try {
+        if (typeof qrcode !== 'function') throw new Error('no qr lib');
+        const q = qrcode(0, 'M');
+        q.addData(url); q.make();
+        img.src = q.createDataURL(4, 2);
+        img.style.display = 'inline-block';
+    } catch (e) {
+        fb.textContent = 'Hindi ma-load ang QR. Buksan ang remote.html sa phone at ilagay ang Room at PIN.';
+    }
+}
+
+function sendTo(conn, obj) { try { conn.send(obj); } catch (e) { /* connection gone */ } }
+function stateSnapshot() {
+    return {
+        t: 'state',
+        now: nowPlaying ? { title: nowPlaying.title } : null,
+        queue: queue.map(s => ({ uid: s.uid, title: s.title, video_id: s.video_id, is_vip: s.is_vip })),
+        volume: currentVolume
+    };
+}
+function queueBroadcast() {
+    if (broadcastQueued) return;
+    broadcastQueued = true;
+    setTimeout(() => {
+        broadcastQueued = false;
+        const conns = authedConns();
+        if (!conns.length) return;
+        const snap = stateSnapshot();
+        conns.forEach(c => sendTo(c, snap));
+    }, 0);
+}
+function dropConn(conn) {
+    remoteConns = remoteConns.filter(c => c !== conn);
+    setRemoteBadge();
+}
+function closeLater(conn) { setTimeout(() => { try { conn.close(); } catch (e) { /* ignore */ } }, 300); }
+
+function acceptConn(conn) {
+    conn.__auth = false;
+    conn.__times = [];
+    remoteConns.push(conn);
+    const timer = setTimeout(() => { if (!conn.__auth) { try { conn.close(); } catch (e) { /* ignore */ } } }, 10000);
+    conn.on('data', d => { try { onRemoteData(conn, d); } catch (e) { console.warn('Remote message error:', e); } });
+    conn.on('close', () => { clearTimeout(timer); dropConn(conn); });
+    conn.on('error', () => { clearTimeout(timer); dropConn(conn); });
+}
+
+function onRemoteData(conn, msg) {
+    if (!msg || typeof msg !== 'object') return;
+    if (!conn.__auth) { if (msg.t === 'hello') handleHello(conn, msg); return; }
+    const now = Date.now(); // rate limit: max 12 messages / 3 seconds per phone
+    conn.__times = conn.__times.filter(t => now - t < 3000);
+    if (conn.__times.length >= 12) return;
+    conn.__times.push(now);
+    switch (msg.t) {
+        case 'ping': sendTo(conn, { t: 'pong' }); break;
+        case 'sync': sendTo(conn, stateSnapshot()); break;
+        case 'cmd': runRemoteCommand(String(msg.action)); break;
+        case 'remove': if (typeof msg.uid === 'string') removeFromQueue(msg.uid); break;
+        case 'reserve': remoteReserve(conn, String(msg.id || '')); break;
+    }
+}
+
+function handleHello(conn, msg) {
+    const now = Date.now();
+    pinFails = pinFails.filter(t => now - t < 60000);
+    if (pinFails.length >= 10) { sendTo(conn, { t: 'rejected', reason: 'locked' }); closeLater(conn); return; }
+    if (String(msg.pin) !== roomInfo.pin) {
+        pinFails.push(now);
+        sendTo(conn, { t: 'rejected', reason: 'pin' });
+        closeLater(conn);
+        return;
+    }
+    if (authedConns().length >= MAX_REMOTES) { sendTo(conn, { t: 'rejected', reason: 'full' }); closeLater(conn); return; }
+    conn.__auth = true;
+    sendTo(conn, { t: 'welcome' });
+    sendTo(conn, stateSnapshot());
+    setRemoteBadge();
+    notify('📱 May phone na naka-connect.');
+}
+
+function runRemoteCommand(action) {
+    if (!REMOTE_CMDS.includes(action)) return;
+    switch (action) {
+        case 'play': playVideo(); break;
+        case 'pause': pauseVideo(); break;
+        case 'stop': stopVideo(); break;
+        case 'next': playNext(); break;
+        case 'volume_up': changeVolume(10); break;
+        case 'volume_down': changeVolume(-10); break;
+    }
+}
+
+async function remoteReserve(conn, id) {
+    const reply = (ok, reason) => sendTo(conn, { t: 'reserved', id: id, ok: ok, reason: reason || '' });
+    if (!ID_RE.test(id)) { reply(false, 'invalid'); return; }
+    const last = conn.__lastReserve || {};
+    if (last.id === id && Date.now() - last.at < 2000) { reply(false, 'duplicate'); return; }
+    conn.__lastReserve = { id: id, at: Date.now() };
+    if (notPlayableVideoIds.has(id)) { reply(false, 'embed_disabled'); return; }
+    try {
+        const r = await fetch('/api/search?check=' + encodeURIComponent(id));
+        const d = await r.json().catch(() => null);
+        const v = d && d.result;
+        if (!r.ok || !v) throw new Error('verify failed');
+        if (v.playable !== true) { reply(false, v.playable === false ? (v.reason || 'unavailable') : 'unverified'); return; }
+        // Title comes from the server check, not from the phone.
+        const ok = reserveSong(v.title || 'Untitled', id, false);
+        reply(ok, ok ? '' : 'full');
+    } catch (e) {
+        reply(false, 'unverified');
+    }
+}
+
+function destroyPeer() {
+    clearTimeout(peerRetryTimer);
+    if (peer) { try { peer.destroy(); } catch (e) { /* ignore */ } peer = null; }
+}
+function schedulePeerRestart(ms) {
+    clearTimeout(peerRetryTimer);
+    peerRetryTimer = setTimeout(startRemote, ms);
+}
+function startRemote() {
+    if (typeof Peer === 'undefined') { const b = document.getElementById('remote-badge'); if (b) b.textContent = '📱 REMOTE: HINDI NA-LOAD'; return; }
+    if (peer) return;
+    let p;
+    try { p = new Peer(roomInfo.room); } catch (e) { console.warn('Peer init failed:', e); schedulePeerRestart(5000); return; }
+    peer = p;
+    p.on('open', () => { peerRetry = 0; setRemoteBadge(); });
+    p.on('connection', c => { if (peer === p) acceptConn(c); });
+    p.on('disconnected', () => {
+        setRemoteBadge();
+        setTimeout(() => { if (peer === p && !p.destroyed) { try { p.reconnect(); } catch (e) { /* ignore */ } } }, 3000);
+    });
+    p.on('error', err => {
+        console.warn('Peer error:', err && err.type);
+        if (peer !== p) return;
+        if (err && err.type === 'unavailable-id') { // old session still registered on the server; wait, then use a new room
+            peerRetry++;
+            destroyPeer();
+            if (peerRetry > 5) { roomInfo = newRoom(); peerRetry = 0; refreshQr(); }
+            schedulePeerRestart(3000);
+        } else if (p.destroyed || (err && ['network', 'server-error', 'socket-error', 'socket-closed'].includes(err.type))) {
+            destroyPeer();
+            setRemoteBadge();
+            schedulePeerRestart(5000);
+        }
+    });
+    setRemoteBadge();
+}
+function resetRemote() {
+    if (!confirm('Putulin ang lahat ng phone at gumawa ng bagong QR/PIN?')) return;
+    remoteConns.forEach(c => { try { c.close(); } catch (e) { /* ignore */ } });
+    remoteConns = [];
+    destroyPeer();
+    roomInfo = newRoom();
+    refreshQr();
+    startRemote();
+}
+</script>
+</body>
+</html>

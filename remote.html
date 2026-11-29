@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="tl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NinzZ Phone Remote</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<style>
+body{background:#090e18;color:#fff;font-family:Arial,sans-serif;padding:16px}
+.wrap{max-width:560px;margin:auto}
+.panel{background:#1b2638;border:1px solid #35445a;border-radius:15px;padding:16px;margin-bottom:14px}
+.brand{text-align:center;color:#ffd43b;font-size:1.3rem;font-weight:900}
+.muted{color:#aab7c8;font-size:.8rem}
+.form-control{background:#101a2a;color:#fff;border-color:#536174}
+.form-control:focus{background:#101a2a;color:#fff}
+.song,.qrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #ffffff18}
+.song img{width:86px;height:56px;object-fit:cover;border-radius:7px}
+.qrow img{width:58px;height:40px;object-fit:cover;border-radius:6px}
+.stitle{flex:1;font-size:.82rem;min-width:0;overflow-wrap:anywhere}
+.song-unavailable{opacity:.38;filter:grayscale(1)}
+.song-unavailable button{background:#596273!important;border-color:#596273!important;color:#cbd5e1!important}
+.song-status{display:block;font-size:.66rem;color:#94a3b8;margin-top:3px}
+.song-unavailable .song-status{color:#fca5a5;font-weight:700}
+#conn-state{font-weight:700;text-align:center;font-size:.85rem;margin-top:8px}
+.ok{color:#4ade80}.bad{color:#fca5a5}.wait{color:#fde047}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<section class="panel" id="join-panel" style="display:none">
+  <h6 class="text-warning">🔗 Mag-connect sa Videoke PC</h6>
+  <div class="muted mb-2">I-scan ang QR sa PC, o ilagay dito ang Room at PIN.</div>
+  <input id="room-input" class="form-control mb-2" placeholder="Room (ninzvk-...)" autocapitalize="off" autocomplete="off">
+  <input id="pin-input" class="form-control mb-2" placeholder="PIN (6 digits)" inputmode="numeric" maxlength="6" autocomplete="off">
+  <button id="join-btn" class="btn btn-warning fw-bold w-100">CONNECT</button>
+</section>
+
+<section class="panel">
+  <div class="brand">🎤 NinzZ PHONE REMOTE</div>
+  <div class="muted text-center">Direct phone ↔ PC connection</div>
+  <div id="now" class="text-center mt-2" style="font-size:.85rem">Wala pang kumakanta</div>
+  <button id="next" class="btn btn-info fw-bold w-100 mt-3" data-cmd="next">⏭ NEXT SONG</button>
+  <div class="row g-2 mt-1">
+    <div class="col-4"><button class="btn btn-outline-warning w-100" data-cmd="play">▶ PLAY</button></div>
+    <div class="col-4"><button class="btn btn-outline-light w-100" data-cmd="pause">⏸ PAUSE</button></div>
+    <div class="col-4"><button class="btn btn-outline-danger w-100" data-cmd="stop">⏹ STOP</button></div>
+  </div>
+  <div class="row g-2 mt-2">
+    <div class="col-6"><button class="btn btn-outline-info fw-bold w-100" data-cmd="volume_down">🔉 VOLUME −</button></div>
+    <div class="col-6"><button class="btn btn-outline-info fw-bold w-100" data-cmd="volume_up">🔊 VOLUME +</button></div>
+  </div>
+  <div class="muted text-center mt-1">Volume: <span id="vol">--</span>% (10% bawat pindot)</div>
+  <div id="conn-state" class="wait">Connecting...</div>
+  <div class="text-center mt-2"><button id="forget" class="btn btn-sm btn-outline-secondary py-0" style="font-size:.7rem">Palitan ang PC / Room</button></div>
+</section>
+
+<section class="panel">
+  <h6 class="text-warning">🔍 SEARCH KARAOKE SONG</h6>
+  <input id="search" class="form-control" placeholder="Song title o singer" maxlength="100" autocomplete="off">
+  <div id="results" class="mt-2 muted">Maghanap ng kanta.</div>
+</section>
+
+<section class="panel">
+  <h6 class="text-info">📋 LIVE RESERVATION QUEUE <span id="count" class="badge bg-secondary">0</span></h6>
+  <div id="queue" class="muted">Walang nakapila.</div>
+</section>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+'use strict';
+const ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const ROOM_RE = /^ninzvk-[a-z0-9]{12}$/;
+const CONN_KEY = 'ninz_remote_conn_v1';
+const REASON_TEXT = {
+    embed_disabled: 'Bawal i-embed ng owner — hindi mape-play',
+    unavailable: 'Private / tinanggal / hindi available',
+    live: 'Live stream o premiere — hindi puwede sa pila',
+    unverified: 'Hindi ma-verify kung playable — i-search ulit',
+    invalid: 'Maling kanta',
+    duplicate: 'Kaka-reserve lang nito',
+    full: 'Puno na ang pila'
+};
+
+let room = '', pin = '';
+let peer = null, conn = null, authed = false, retryTimer = null, pingTimer = null, lastSeen = 0, connectTimer = null;
+let searchTimer = null, searchSeq = 0, searchAbort = null;
+const pending = {}; // video id -> reserve button waiting for the PC's answer
+let lastState = null;
+
+function $(id) { return document.getElementById(id); }
+function loadConn() { try { return JSON.parse(localStorage.getItem(CONN_KEY) || 'null'); } catch (e) { return null; } }
+function saveConn(v) { try { if (v) localStorage.setItem(CONN_KEY, JSON.stringify(v)); else localStorage.removeItem(CONN_KEY); } catch (e) { /* ignore */ } }
+function setConn(text, cls) { const e = $('conn-state'); e.textContent = text; e.className = cls; }
+function setControlsEnabled(on) { document.querySelectorAll('[data-cmd]').forEach(b => { b.disabled = !on; }); }
+
+/* ---------- connection ---------- */
+function cleanup() {
+    clearTimeout(retryTimer); clearTimeout(connectTimer); clearInterval(pingTimer);
+    authed = false;
+    setControlsEnabled(false);
+    const c = conn, p = peer;
+    conn = null; peer = null; // clear first so close/error handlers of the old objects are ignored
+    if (c) { try { c.close(); } catch (e) { /* ignore */ } }
+    if (p) { try { p.destroy(); } catch (e) { /* ignore */ } }
+}
+function scheduleRetry(msg, ms) {
+    setConn(msg, 'wait');
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(connect, ms || 4000);
+}
+function connect() {
+    cleanup();
+    if (!ROOM_RE.test(room) || !/^\d{6}$/.test(pin)) { showJoin('Ilagay ang tamang Room at 6-digit PIN.'); return; }
+    if (typeof Peer === 'undefined') { setConn('Hindi ma-load ang PeerJS. Check ang internet.', 'bad'); retryTimer = setTimeout(() => location.reload(), 8000); return; }
+    setConn('Connecting sa PC...', 'wait');
+    let p;
+    try { p = new Peer(); } catch (e) { scheduleRetry('Hindi makapag-connect. Susubukan ulit...'); return; }
+    peer = p;
+    connectTimer = setTimeout(() => { if (!authed && peer === p) scheduleRetry('Walang sagot ang PC. Bukas ba ang videoke page? Susubukan ulit...'); }, 15000);
+    p.on('open', () => {
+        if (peer !== p) return;
+        const c = p.connect(room, { serialization: 'json', reliable: true });
+        conn = c;
+        c.on('open', () => { if (conn === c) { try { c.send({ t: 'hello', pin: pin }); } catch (e) { /* ignore */ } } });
+        c.on('data', d => { if (conn === c) onData(d); });
+        c.on('close', () => { if (conn === c && peer === p) scheduleRetry('Naputol ang connection. Nagre-reconnect...', 2500); });
+        c.on('error', () => { if (conn === c && peer === p) scheduleRetry('May error sa connection. Nagre-reconnect...'); });
+    });
+    p.on('error', err => {
+        if (peer !== p) return;
+        if (err && err.type === 'peer-unavailable') scheduleRetry('Hindi makita ang PC. Bukas ba ang videoke page / tama ba ang Room?', 5000);
+        else scheduleRetry('Connection error (' + (err && err.type) + '). Susubukan ulit...', 5000);
+    });
+    p.on('disconnected', () => { if (peer === p && !authed) scheduleRetry('Nawala ang connection sa server. Susubukan ulit...'); });
+}
+function onData(d) {
+    if (!d || typeof d !== 'object') return;
+    lastSeen = Date.now();
+    if (d.t === 'welcome') {
+        authed = true;
+        clearTimeout(connectTimer);
+        setConn('✔ Connected sa PC', 'ok');
+        setControlsEnabled(true);
+        clearInterval(pingTimer);
+        pingTimer = setInterval(() => {
+            if (!authed || !conn) return;
+            if (Date.now() - lastSeen > 25000) { scheduleRetry('Walang response ang PC. Nagre-reconnect...', 1000); return; }
+            try { conn.send({ t: 'ping' }); } catch (e) { /* ignore */ }
+        }, 8000);
+    } else if (d.t === 'rejected') {
+        if (d.reason === 'pin') { saveConn(null); cleanup(); showJoin('Maling PIN. Subukan ulit.'); }
+        else if (d.reason === 'locked') scheduleRetry('Masyadong maraming maling PIN. Maghintay ng 1 minuto.', 60000);
+        else if (d.reason === 'full') scheduleRetry('Puno na ang remote connections sa PC.', 15000);
+    } else if (d.t === 'state') {
+        renderState(d);
+    } else if (d.t === 'reserved') {
+        const id = String(d.id || '');
+        const b = pending[id];
+        if (!b) return;
+        delete pending[id];
+        if (d.ok) { b.textContent = '✔ Naidagdag'; setTimeout(() => resetBtn(b), 1500); }
+        else { b.textContent = '✖ ' + (REASON_TEXT[d.reason] || 'Hindi naidagdag'); setTimeout(() => resetBtn(b), 2500); }
+    }
+}
+function send(obj) {
+    if (!authed || !conn) return false;
+    try { conn.send(obj); return true; } catch (e) { return false; }
+}
+
+/* ---------- UI: controls + state ---------- */
+function showJoin(msg) {
+    $('join-panel').style.display = 'block';
+    $('room-input').value = room; $('pin-input').value = '';
+    setConn(msg || '', 'bad');
+}
+document.querySelectorAll('[data-cmd]').forEach(b => { b.onclick = () => { if (!send({ t: 'cmd', action: b.dataset.cmd })) setConn('Hindi pa connected.', 'bad'); }; });
+$('join-btn').onclick = () => {
+    room = $('room-input').value.trim().toLowerCase(); pin = $('pin-input').value.trim();
+    if (!ROOM_RE.test(room) || !/^\d{6}$/.test(pin)) { setConn('Mali ang Room o PIN format.', 'bad'); return; }
+    saveConn({ room, pin });
+    $('join-panel').style.display = 'none';
+    connect();
+};
+$('forget').onclick = () => { saveConn(null); cleanup(); room = ''; pin = ''; showJoin('Ilagay ang bagong Room at PIN.'); };
+
+function renderState(s) {
+    lastState = s;
+    $('now').textContent = s.now && s.now.title ? '🎵 ' + s.now.title : 'Wala pang kumakanta';
+    $('vol').textContent = Number.isFinite(s.volume) ? s.volume : '--';
+    const q = Array.isArray(s.queue) ? s.queue : [];
+    $('count').textContent = q.length;
+    const box = $('queue'); box.innerHTML = '';
+    if (!q.length) { box.textContent = 'Walang nakapila.'; return; }
+    q.forEach((it, i) => {
+        if (!ID_RE.test(String(it.video_id))) return;
+        const row = document.createElement('div'); row.className = 'qrow';
+        const im = document.createElement('img'); im.src = 'https://i.ytimg.com/vi/' + it.video_id + '/mqdefault.jpg'; im.alt = '';
+        const t = document.createElement('div'); t.className = 'stitle';
+        t.textContent = (i + 1) + '. ' + (it.is_vip ? '⭐ ' : '') + String(it.title || '');
+        const rm = document.createElement('button'); rm.className = 'btn btn-outline-danger btn-sm py-0'; rm.textContent = '✕';
+        rm.onclick = () => { send({ t: 'remove', uid: String(it.uid) }); };
+        row.append(im, t, rm); box.append(row);
+    });
+}
+
+/* ---------- search (same safe rules as the PC) ---------- */
+function resetBtn(b) { if (b.isConnected && !b.dataset.blocked) { b.disabled = false; b.textContent = 'RESERVE'; } }
+$('search').oninput = e => {
+    clearTimeout(searchTimer);
+    if (searchAbort) { searchAbort.abort(); searchAbort = null; }
+    const seq = ++searchSeq, q = e.target.value.trim(), box = $('results');
+    if (!q) { box.textContent = 'Maghanap ng kanta.'; return; }
+    searchTimer = setTimeout(async () => {
+        box.textContent = 'Naghahanap at nagve-verify kung playable...';
+        const ctrl = new AbortController(); searchAbort = ctrl;
+        try {
+            const r = await fetch('/api/search?q=' + encodeURIComponent(q), { signal: ctrl.signal });
+            const d = await r.json().catch(() => null);
+            if (seq !== searchSeq) return;
+            if (!r.ok || !d || !Array.isArray(d.results)) throw new Error('search failed');
+            renderResults(box, d.results);
+        } catch (err) {
+            if (err.name === 'AbortError' || seq !== searchSeq) return;
+            box.textContent = 'May error sa search. Subukan ulit.';
+        }
+    }, 400);
+};
+function renderResults(box, songs) {
+    box.innerHTML = '';
+    let shown = 0;
+    songs.forEach(s => {
+        const id = String((s && s.id) || '');
+        if (!ID_RE.test(id)) return;
+        shown++;
+        const row = document.createElement('div'); row.className = 'song';
+        const im = document.createElement('img'); im.src = 'https://i.ytimg.com/vi/' + id + '/mqdefault.jpg'; im.alt = '';
+        const info = document.createElement('div'); info.className = 'stitle';
+        const t = document.createElement('div'); t.textContent = String(s.title || '(walang title)');
+        const st = document.createElement('small'); st.className = 'song-status';
+        info.append(t, st);
+        const b = document.createElement('button'); b.className = 'btn btn-warning btn-sm'; b.type = 'button';
+        if (s.playable === true) {
+            st.textContent = (s.duration ? s.duration + ' • ' : '') + 'Verified playable ✔';
+            b.textContent = 'RESERVE';
+            b.onclick = () => {
+                if (b.disabled) return;
+                if (!authed) { st.textContent = 'Hindi pa connected sa PC.'; return; }
+                b.disabled = true; b.textContent = '...';
+                pending[id] = b;
+                if (!send({ t: 'reserve', id })) { delete pending[id]; resetBtn(b); return; }
+                setTimeout(() => { if (pending[id] === b) { delete pending[id]; b.textContent = '✖ Walang sagot'; setTimeout(() => resetBtn(b), 2000); } }, 15000);
+            };
+        } else {
+            row.classList.add('song-unavailable');
+            b.disabled = true; b.dataset.blocked = '1';
+            b.textContent = s.playable === false ? '🚫 Not Playable' : '⏳ Unverified';
+            st.textContent = s.playable === false ? (REASON_TEXT[s.reason] || 'Hindi mape-play') : REASON_TEXT.unverified;
+        }
+        row.append(im, info, b); box.append(row);
+    });
+    if (!shown) box.textContent = 'Walang nahanap.';
+}
+
+/* ---------- start ---------- */
+(function init() {
+    setControlsEnabled(false);
+    const hp = new URLSearchParams(location.hash.slice(1));
+    const hr = (hp.get('room') || '').toLowerCase(), hpin = hp.get('pin') || '';
+    if (ROOM_RE.test(hr) && /^\d{6}$/.test(hpin)) {
+        room = hr; pin = hpin; saveConn({ room, pin });
+        history.replaceState(null, '', location.pathname); // hide PIN from the address bar
+    } else {
+        const c = loadConn();
+        if (c && ROOM_RE.test(String(c.room)) && /^\d{6}$/.test(String(c.pin))) { room = c.room; pin = c.pin; }
+    }
+    if (room && pin) connect(); else showJoin('Ilagay ang Room at PIN, o i-scan ang QR sa PC.');
+})();
+</script>
+</body>
+</html>
