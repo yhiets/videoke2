@@ -14,7 +14,7 @@
 ## Seguridad
 - Direct phone ↔ PC ang koneksyon (WebRTC via PeerJS). Ang public PeerJS server ay pang-introduce lang ng dalawang device; nasa PC ang queue at playback.
 - Random ang Room ID at may 6-digit PIN. Ang QR lang ang may PIN, at itinatago ito sa address bar ng phone pagkabukas.
-- May lockout pagkatapos ng 10 maling PIN sa loob ng 1 minuto, at hanggang 5 phone lang.
+- May lockout pagkatapos ng 10 maling PIN sa loob ng 1 minuto, at hanggang 50 sabay-sabay na phone. Bawat phone ay may sariling connection at retry; naka-save ang Room/PIN sa browser para sa automatic reconnect. Huwag i-reset ang QR/PIN maliban kung gustong putulin ang lahat.
 - Bawat reserve galing sa phone ay **ve-verify ulit ng PC** sa server; hindi tinatanggap ang hindi playable. Whitelist lang ang mga command.
 - Ang sinumang may QR/PIN ay makakagamit ng remote. Pindutin ang **🔄 Reset QR/PIN** para putulin lahat ng phone.
 
@@ -36,3 +36,6 @@ Para sa phone: `HOST=0.0.0.0 python local_server.py` (Windows: `set HOST=0.0.0.0
 - Gumagamit ng PeerJS at QR library mula sa jsDelivr CDN (naka-pin ang version).
 - Ang YouTube search ay nagbabasa ng YouTube page at puwedeng masira kapag nagbago ang YouTube.
 - Bihirang kaso (age-restricted o region-blocked) ay mahuhuli na lang sa pag-play, kaya may auto-skip.
+
+## Connection notes
+Signaling reconnect does not intentionally close healthy data channels. Phones retry automatically using saved credentials; a browser may suspend a background tab. Internet outages, NAT restrictions, browser suspension, or public signaling service failures can still interrupt connections. For reliable cross-network use, configure a managed signaling service and TURN relay; the current project uses the default PeerJS service. All phones control the same playback and queue.

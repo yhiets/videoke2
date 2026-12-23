@@ -388,8 +388,8 @@
                 <div class="small mt-1" style="font-size:.78rem;">PIN: <b id="qr-pin" class="text-warning" style="letter-spacing:2px;">------</b></div>
                 <div id="qr-url" class="text-muted" style="font-size:.6rem;word-break:break-all;"></div>
                 <div id="qr-warn" class="text-danger" style="font-size:.65rem;"></div>
-                <div class="text-muted mt-1" style="font-size:.62rem;">Ang may QR/PIN ay makakagamit ng remote. Pindutin ang Reset para putulin ang lahat ng phone.</div>
-                <button type="button" class="btn btn-outline-danger btn-sm py-0 mt-1" style="font-size:.7rem;" onclick="resetRemote()">🔄 Reset QR/PIN</button>
+                <div class="text-muted mt-1" style="font-size:.62rem;">Permanenteng QR/PIN. Ang restart ay puputol sa mga phone; awtomatiko silang susubok kumonekta ulit.</div>
+                <button type="button" class="btn btn-outline-danger btn-sm py-0 mt-1" style="font-size:.7rem;" onclick="resetRemote()">🔄 Restart Remote</button>
             </div>
 
             <div class="search-section d-flex flex-column" style="min-height:0; flex:1.2; gap:4px;">
@@ -844,25 +844,17 @@ window.addEventListener('DOMContentLoaded', () => {
    ============================================================ */
 const ROOM_KEY = 'ninz_videoke_room_v1';
 const REMOTE_CMDS = ['play', 'pause', 'stop', 'next', 'volume_up', 'volume_down'];
-const MAX_REMOTES = 5;
+const MAX_REMOTES = 50;
 let peer = null, roomInfo = null, peerRetry = 0, peerRetryTimer = null, broadcastQueued = false;
 let remoteConns = [];
 let pinFails = [];
 
-function randStr(n, chars) {
-    const a = new Uint32Array(n);
-    crypto.getRandomValues(a);
-    return Array.from(a, x => chars[x % chars.length]).join('');
-}
-function newRoom() {
-    const r = { room: 'ninzvk-' + randStr(12, 'abcdefghijklmnopqrstuvwxyz0123456789'), pin: randStr(6, '0123456789') };
-    saveJSON(ROOM_KEY, r);
-    return r;
-}
+// One permanent identity for this installation. Only ONE PC may host this room.
+// Change both values together if the QR is compromised or another host is needed.
+const FIXED_ROOM = 'ninzvk-7f3c9a21b8d4';
+const FIXED_PIN = '684291';
 function loadRoom() {
-    const r = loadJSON(ROOM_KEY);
-    if (r && /^ninzvk-[a-z0-9]{12}$/.test(String(r.room)) && /^\d{6}$/.test(String(r.pin))) return { room: r.room, pin: r.pin };
-    return newRoom();
+    return { room: FIXED_ROOM, pin: FIXED_PIN };
 }
 function remoteUrl() {
     return location.origin + '/remote.html#room=' + roomInfo.room + '&pin=' + roomInfo.pin;
@@ -873,7 +865,7 @@ function setRemoteBadge() {
     const b = document.getElementById('remote-badge');
     if (!b) return;
     const online = peer && peer.open;
-    if (!online) { b.className = 'badge bg-secondary px-3 py-2 shadow-sm'; b.textContent = '📱 REMOTE: OFFLINE'; return; }
+    if (!online && !authedConns().length) { b.className = 'badge bg-secondary px-3 py-2 shadow-sm'; b.textContent = '📱 REMOTE: OFFLINE'; return; }
     const n = authedConns().length;
     b.className = 'badge ' + (n ? 'bg-success' : 'bg-primary') + ' px-3 py-2 shadow-sm';
     b.textContent = '📱 REMOTE: ' + (n ? n + ' CONNECTED' : 'READY');
@@ -937,7 +929,7 @@ function acceptConn(conn) {
     const timer = setTimeout(() => { if (!conn.__auth) { try { conn.close(); } catch (e) { /* ignore */ } } }, 10000);
     conn.on('data', d => { try { onRemoteData(conn, d); } catch (e) { console.warn('Remote message error:', e); } });
     conn.on('close', () => { clearTimeout(timer); dropConn(conn); });
-    conn.on('error', () => { clearTimeout(timer); dropConn(conn); });
+    conn.on('error', () => { clearTimeout(timer); dropConn(conn); try { conn.close(); } catch (e) {} });
 }
 
 function onRemoteData(conn, msg) {
@@ -1007,13 +999,23 @@ async function remoteReserve(conn, id) {
     }
 }
 
+// Signaling may disconnect while existing WebRTC data channels remain healthy.
+// Never destroy a live peer just because the signaling server is unavailable.
 function destroyPeer() {
     clearTimeout(peerRetryTimer);
-    if (peer) { try { peer.destroy(); } catch (e) { /* ignore */ } peer = null; }
+    const old = peer; peer = null;
+    if (old) { try { old.destroy(); } catch (e) { /* ignore */ } }
 }
 function schedulePeerRestart(ms) {
     clearTimeout(peerRetryTimer);
-    peerRetryTimer = setTimeout(startRemote, ms);
+    peerRetryTimer = setTimeout(() => {
+        if (!peer) { startRemote(); return; }
+        const p = peer;
+        if (p.destroyed) { peer = null; startRemote(); return; }
+        if (p.disconnected && !p.open) {
+            try { p.reconnect(); } catch (e) { schedulePeerRestart(5000); }
+        }
+    }, ms);
 }
 function startRemote() {
     if (typeof Peer === 'undefined') { const b = document.getElementById('remote-badge'); if (b) b.textContent = '📱 REMOTE: HINDI NA-LOAD'; return; }
@@ -1021,35 +1023,44 @@ function startRemote() {
     let p;
     try { p = new Peer(roomInfo.room); } catch (e) { console.warn('Peer init failed:', e); schedulePeerRestart(5000); return; }
     peer = p;
-    p.on('open', () => { peerRetry = 0; setRemoteBadge(); });
-    p.on('connection', c => { if (peer === p) acceptConn(c); });
+    p.on('open', () => { if (peer !== p) return; clearTimeout(peerRetryTimer); peerRetry = 0; setRemoteBadge(); });
+    p.on('connection', c => { if (peer === p) acceptConn(c); else c.close(); });
     p.on('disconnected', () => {
+        if (peer !== p) return;
         setRemoteBadge();
-        setTimeout(() => { if (peer === p && !p.destroyed) { try { p.reconnect(); } catch (e) { /* ignore */ } } }, 3000);
+        schedulePeerRestart(3000);
+    });
+    p.on('close', () => {
+        if (peer !== p) return;
+        peer = null;
+        peerRetry++;
+        setRemoteBadge();
+        schedulePeerRestart(Math.min(30000, 3000 * peerRetry));
     });
     p.on('error', err => {
-        console.warn('Peer error:', err && err.type);
         if (peer !== p) return;
-        if (err && err.type === 'unavailable-id') { // old session still registered on the server; wait, then use a new room
+        console.warn('Peer error:', err && err.type);
+        // PeerJS destroys the peer on some fatal errors. Keep the same room
+        // and PIN so phones can reconnect without rescanning the QR.
+        if (p.destroyed) {
+            peer = null;
             peerRetry++;
-            destroyPeer();
-            if (peerRetry > 5) { roomInfo = newRoom(); peerRetry = 0; refreshQr(); }
-            schedulePeerRestart(3000);
-        } else if (p.destroyed || (err && ['network', 'server-error', 'socket-error', 'socket-closed'].includes(err.type))) {
-            destroyPeer();
-            setRemoteBadge();
+            schedulePeerRestart(Math.min(30000, 3000 * peerRetry));
+        } else if (p.disconnected) {
             schedulePeerRestart(5000);
         }
+        setRemoteBadge();
     });
     setRemoteBadge();
 }
 function resetRemote() {
-    if (!confirm('Putulin ang lahat ng phone at gumawa ng bagong QR/PIN?')) return;
-    remoteConns.forEach(c => { try { c.close(); } catch (e) { /* ignore */ } });
+    if (!confirm('I-restart ang remote host? Pareho pa rin ang QR/PIN.')) return;
+    remoteConns.forEach(c => { try { c.close(); } catch (e) {} });
     remoteConns = [];
     destroyPeer();
-    roomInfo = newRoom();
+    roomInfo = loadRoom();
     refreshQr();
+    setRemoteBadge();
     startRemote();
 }
 </script>

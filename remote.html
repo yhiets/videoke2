@@ -98,8 +98,9 @@ function setControlsEnabled(on) { document.querySelectorAll('[data-cmd]').forEac
 
 /* ---------- connection ---------- */
 function cleanup() {
-    clearTimeout(retryTimer); clearTimeout(connectTimer); clearInterval(pingTimer);
+    clearTimeout(retryTimer); retryTimer = null; clearTimeout(connectTimer); clearInterval(pingTimer);
     authed = false;
+    Object.keys(pending).forEach(id => { const b = pending[id]; delete pending[id]; if (b && b.isConnected) { b.textContent = '✖ Reconnect'; setTimeout(() => resetBtn(b), 1500); } });
     setControlsEnabled(false);
     const c = conn, p = peer;
     conn = null; peer = null; // clear first so close/error handlers of the old objects are ignored
@@ -107,9 +108,10 @@ function cleanup() {
     if (p) { try { p.destroy(); } catch (e) { /* ignore */ } }
 }
 function scheduleRetry(msg, ms) {
+    // Tear down only this phone's failed session; one retry timer per phone.
+    cleanup();
     setConn(msg, 'wait');
-    clearTimeout(retryTimer);
-    retryTimer = setTimeout(connect, ms || 4000);
+    retryTimer = setTimeout(() => { retryTimer = null; connect(); }, ms || 4000);
 }
 function connect() {
     cleanup();
@@ -131,10 +133,19 @@ function connect() {
     });
     p.on('error', err => {
         if (peer !== p) return;
+        if (authed && conn && conn.open) { setConn('✔ Connected sa PC (signaling offline)', 'ok'); return; }
         if (err && err.type === 'peer-unavailable') scheduleRetry('Hindi makita ang PC. Bukas ba ang videoke page / tama ba ang Room?', 5000);
         else scheduleRetry('Connection error (' + (err && err.type) + '). Susubukan ulit...', 5000);
     });
-    p.on('disconnected', () => { if (peer === p && !authed) scheduleRetry('Nawala ang connection sa server. Susubukan ulit...'); });
+    p.on('disconnected', () => {
+        if (peer !== p) return;
+        // A signaling outage does not necessarily close the data channel.
+        if (authed && conn && conn.open) {
+            setConn('✔ Connected sa PC (signaling offline)', 'ok');
+            return;
+        }
+        scheduleRetry('Nawala ang connection sa server. Susubukan ulit...');
+    });
 }
 function onData(d) {
     if (!d || typeof d !== 'object') return;
@@ -148,8 +159,10 @@ function onData(d) {
         pingTimer = setInterval(() => {
             if (!authed || !conn) return;
             if (Date.now() - lastSeen > 25000) { scheduleRetry('Walang response ang PC. Nagre-reconnect...', 1000); return; }
-            try { conn.send({ t: 'ping' }); } catch (e) { /* ignore */ }
+            try { conn.send({ t: 'ping' }); } catch (e) { scheduleRetry('Nagre-reconnect...', 1000); }
         }, 8000);
+    } else if (d.t === 'pong') {
+        // Any received message refreshes lastSeen.
     } else if (d.t === 'rejected') {
         if (d.reason === 'pin') { saveConn(null); cleanup(); showJoin('Maling PIN. Subukan ulit.'); }
         else if (d.reason === 'locked') scheduleRetry('Masyadong maraming maling PIN. Maghintay ng 1 minuto.', 60000);
@@ -166,7 +179,7 @@ function onData(d) {
     }
 }
 function send(obj) {
-    if (!authed || !conn) return false;
+    if (!authed || !conn || !conn.open) return false;
     try { conn.send(obj); return true; } catch (e) { return false; }
 }
 
@@ -263,6 +276,22 @@ function renderResults(box, songs) {
     });
     if (!shown) box.textContent = 'Walang nahanap.';
 }
+
+// Mobile browsers can suspend timers in the background. On return, probe
+// the existing channel first instead of discarding a healthy connection.
+function resumeRemote() {
+    if (document.hidden || !room || !pin) return;
+    if (authed && conn && conn.open) {
+        lastSeen = Date.now();
+        try { conn.send({ t: 'ping' }); conn.send({ t: 'sync' }); } catch (e) {
+            scheduleRetry('Nagre-reconnect...', 1000);
+        }
+    } else if (!peer && !retryTimer) {
+        connect();
+    }
+}
+document.addEventListener('visibilitychange', resumeRemote);
+window.addEventListener('online', resumeRemote);
 
 /* ---------- start ---------- */
 (function init() {
