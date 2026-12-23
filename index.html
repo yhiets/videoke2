@@ -389,7 +389,7 @@
                 <div id="qr-url" class="text-muted" style="font-size:.6rem;word-break:break-all;"></div>
                 <div id="qr-warn" class="text-danger" style="font-size:.65rem;"></div>
                 <div class="text-muted mt-1" style="font-size:.62rem;">Permanenteng QR/PIN. Ang restart ay puputol sa mga phone; awtomatiko silang susubok kumonekta ulit.</div>
-                <button type="button" class="btn btn-outline-danger btn-sm py-0 mt-1" style="font-size:.7rem;" onclick="resetRemote()">🔄 Restart Remote</button>
+                <button type="button" class="btn btn-outline-danger btn-sm py-0 mt-1" style="font-size:.7rem;" onclick="resetRemote()">🔑 Configure Cloud Host</button>
             </div>
 
             <div class="search-section d-flex flex-column" style="min-height:0; flex:1.2; gap:4px;">
@@ -426,7 +426,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>
 'use strict';
@@ -833,234 +833,77 @@ window.addEventListener('DOMContentLoaded', () => {
     startRemote();
 });
 
-/* ============================================================
-   Phone remote (direct phone <-> PC via WebRTC / PeerJS)
-   - Queue and playback stay on this PC. The phone only sends
-     commands and reservations.
-   - PeerJS' public server only introduces the two devices;
-     song data/commands go directly between them.
-   - Every message is validated here. Songs reserved from a
-     phone are re-verified with the server before being queued.
-   ============================================================ */
+/* Cloud remote: PC polls the server; phones never connect directly to the PC. */
+// Set this to your deployed Worker URL (see CLOUDFLARE_SETUP.md).
+const CLOUDFLARE_REMOTE_URL = 'https://YOUR-WORKER.YOUR-SUBDOMAIN.workers.dev/remote';
 const ROOM_KEY = 'ninz_videoke_room_v1';
-const REMOTE_CMDS = ['play', 'pause', 'stop', 'next', 'volume_up', 'volume_down'];
-const MAX_REMOTES = 50;
-let peer = null, roomInfo = null, peerRetry = 0, peerRetryTimer = null, broadcastQueued = false;
-let remoteConns = [];
-let pinFails = [];
-
-// One permanent identity for this installation. Only ONE PC may host this room.
-// Change both values together if the QR is compromised or another host is needed.
-const FIXED_ROOM = 'ninzvk-7f3c9a21b8d4';
-const FIXED_PIN = '684291';
-function loadRoom() {
-    return { room: FIXED_ROOM, pin: FIXED_PIN };
-}
-function remoteUrl() {
-    return location.origin + '/remote.html#room=' + roomInfo.room + '&pin=' + roomInfo.pin;
-}
-function authedConns() { return remoteConns.filter(c => c.__auth); }
-
-function setRemoteBadge() {
-    const b = document.getElementById('remote-badge');
-    if (!b) return;
-    const online = peer && peer.open;
-    if (!online && !authedConns().length) { b.className = 'badge bg-secondary px-3 py-2 shadow-sm'; b.textContent = '📱 REMOTE: OFFLINE'; return; }
-    const n = authedConns().length;
-    b.className = 'badge ' + (n ? 'bg-success' : 'bg-primary') + ' px-3 py-2 shadow-sm';
-    b.textContent = '📱 REMOTE: ' + (n ? n + ' CONNECTED' : 'READY');
-}
-
-function toggleQRCode() {
-    const q = document.getElementById('qr-box-container');
-    q.style.display = q.style.display === 'block' ? 'none' : 'block';
-}
+const FIXED_ROOM = 'ninzvk-7f3c9a21b8d4', FIXED_PIN = '684291';
+const REMOTE_CMDS = ['play','pause','stop','next','volume_up','volume_down'];
+let roomInfo = null, cloudTimer = null, cloudBusy = false, cloudDirty = true, cloudKey = '';
+const processed = new Map();
+function loadRoom() { return {room:FIXED_ROOM,pin:FIXED_PIN}; }
+function remoteUrl() { return location.origin + '/remote.html#room=' + roomInfo.room + '&pin=' + roomInfo.pin; }
+function toggleQRCode() { const q=document.getElementById('qr-box-container'); q.style.display=q.style.display==='block'?'none':'block'; }
 function refreshQr() {
-    if (!roomInfo) return;
-    const url = remoteUrl();
-    const img = document.getElementById('qr-img');
-    const fb = document.getElementById('qr-fallback');
-    document.getElementById('qr-pin').textContent = roomInfo.pin;
-    document.getElementById('qr-url').textContent = location.origin + '/remote.html  (Room: ' + roomInfo.room + ')';
-    document.getElementById('qr-warn').textContent = /^(localhost|127\.|\[?::1)/.test(location.hostname)
-        ? 'Naka-localhost ang PC page: hindi ito maaabot ng phone. Buksan gamit ang LAN IP o Vercel URL.' : '';
-    img.style.display = 'none'; fb.textContent = '';
-    try {
-        if (typeof qrcode !== 'function') throw new Error('no qr lib');
-        const q = qrcode(0, 'M');
-        q.addData(url); q.make();
-        img.src = q.createDataURL(4, 2);
-        img.style.display = 'inline-block';
-    } catch (e) {
-        fb.textContent = 'Hindi ma-load ang QR. Buksan ang remote.html sa phone at ilagay ang Room at PIN.';
-    }
+    const url=remoteUrl(), img=document.getElementById('qr-img'), fb=document.getElementById('qr-fallback');
+    document.getElementById('qr-pin').textContent=roomInfo.pin;
+    document.getElementById('qr-url').textContent=location.origin+'/remote.html (Room: '+roomInfo.room+')';
+    document.getElementById('qr-warn').textContent=/^(localhost|127\.|\[?::1)/.test(location.hostname)?'Gamitin ang deployed website URL para sa remote.':'';
+    img.style.display='none'; fb.textContent='';
+    try { const q=qrcode(0,'M'); q.addData(url); q.make(); img.src=q.createDataURL(4,2); img.style.display='inline-block'; }
+    catch(e) { fb.textContent='Hindi ma-load ang QR library.'; }
 }
-
-function sendTo(conn, obj) { try { conn.send(obj); } catch (e) { /* connection gone */ } }
-function stateSnapshot() {
-    return {
-        t: 'state',
-        now: nowPlaying ? { title: nowPlaying.title } : null,
-        queue: queue.map(s => ({ uid: s.uid, title: s.title, video_id: s.video_id, is_vip: s.is_vip })),
-        volume: currentVolume
-    };
+function badge(msg, ok) { const b=document.getElementById('remote-badge'); if(b){ b.className='badge '+(ok?'bg-success':'bg-secondary')+' px-3 py-2 shadow-sm'; b.textContent='📱 REMOTE: '+msg; } }
+function stateSnapshot() { return {t:'state',now:nowPlaying?{title:nowPlaying.title}:null,queue:queue.map(s=>({uid:s.uid,title:s.title,video_id:s.video_id,is_vip:s.is_vip})),volume:currentVolume}; }
+function queueBroadcast() { cloudDirty=true; }
+async function cloudApi(data) {
+    const r=await fetch(CLOUDFLARE_REMOTE_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room:FIXED_ROOM,...data}),cache:'no-store',signal:AbortSignal.timeout(15000)});
+    const d=await r.json(); if(!r.ok) { const e=new Error(d.error||'cloud'); e.status=r.status; throw e; } return d;
 }
-function queueBroadcast() {
-    if (broadcastQueued) return;
-    broadcastQueued = true;
-    setTimeout(() => {
-        broadcastQueued = false;
-        const conns = authedConns();
-        if (!conns.length) return;
-        const snap = stateSnapshot();
-        conns.forEach(c => sendTo(c, snap));
-    }, 0);
-}
-function dropConn(conn) {
-    remoteConns = remoteConns.filter(c => c !== conn);
-    setRemoteBadge();
-}
-function closeLater(conn) { setTimeout(() => { try { conn.close(); } catch (e) { /* ignore */ } }, 300); }
-
-function acceptConn(conn) {
-    conn.__auth = false;
-    conn.__times = [];
-    remoteConns.push(conn);
-    const timer = setTimeout(() => { if (!conn.__auth) { try { conn.close(); } catch (e) { /* ignore */ } } }, 10000);
-    conn.on('data', d => { try { onRemoteData(conn, d); } catch (e) { console.warn('Remote message error:', e); } });
-    conn.on('close', () => { clearTimeout(timer); dropConn(conn); });
-    conn.on('error', () => { clearTimeout(timer); dropConn(conn); try { conn.close(); } catch (e) {} });
-}
-
-function onRemoteData(conn, msg) {
-    if (!msg || typeof msg !== 'object') return;
-    if (!conn.__auth) { if (msg.t === 'hello') handleHello(conn, msg); return; }
-    const now = Date.now(); // rate limit: max 12 messages / 3 seconds per phone
-    conn.__times = conn.__times.filter(t => now - t < 3000);
-    if (conn.__times.length >= 12) return;
-    conn.__times.push(now);
-    switch (msg.t) {
-        case 'ping': sendTo(conn, { t: 'pong' }); break;
-        case 'sync': sendTo(conn, stateSnapshot()); break;
-        case 'cmd': runRemoteCommand(String(msg.action)); break;
-        case 'remove': if (typeof msg.uid === 'string') removeFromQueue(msg.uid); break;
-        case 'reserve': remoteReserve(conn, String(msg.id || '')); break;
-    }
-}
-
-function handleHello(conn, msg) {
-    const now = Date.now();
-    pinFails = pinFails.filter(t => now - t < 60000);
-    if (pinFails.length >= 10) { sendTo(conn, { t: 'rejected', reason: 'locked' }); closeLater(conn); return; }
-    if (String(msg.pin) !== roomInfo.pin) {
-        pinFails.push(now);
-        sendTo(conn, { t: 'rejected', reason: 'pin' });
-        closeLater(conn);
-        return;
-    }
-    if (authedConns().length >= MAX_REMOTES) { sendTo(conn, { t: 'rejected', reason: 'full' }); closeLater(conn); return; }
-    conn.__auth = true;
-    sendTo(conn, { t: 'welcome' });
-    sendTo(conn, stateSnapshot());
-    setRemoteBadge();
-    notify('📱 May phone na naka-connect.');
-}
-
 function runRemoteCommand(action) {
-    if (!REMOTE_CMDS.includes(action)) return;
-    switch (action) {
-        case 'play': playVideo(); break;
-        case 'pause': pauseVideo(); break;
-        case 'stop': stopVideo(); break;
-        case 'next': playNext(); break;
-        case 'volume_up': changeVolume(10); break;
-        case 'volume_down': changeVolume(-10); break;
-    }
+    if(!REMOTE_CMDS.includes(action)) return;
+    switch(action){case 'play':playVideo();break;case 'pause':pauseVideo();break;case 'stop':stopVideo();break;case 'next':playNext();break;case 'volume_up':changeVolume(10);break;case 'volume_down':changeVolume(-10);break;}
 }
-
-async function remoteReserve(conn, id) {
-    const reply = (ok, reason) => sendTo(conn, { t: 'reserved', id: id, ok: ok, reason: reason || '' });
-    if (!ID_RE.test(id)) { reply(false, 'invalid'); return; }
-    const last = conn.__lastReserve || {};
-    if (last.id === id && Date.now() - last.at < 2000) { reply(false, 'duplicate'); return; }
-    conn.__lastReserve = { id: id, at: Date.now() };
-    if (notPlayableVideoIds.has(id)) { reply(false, 'embed_disabled'); return; }
+async function executeRemote(msg) {
+    if(msg.t==='cmd') { runRemoteCommand(msg.action); return {ok:true}; }
+    if(msg.t==='remove') { removeFromQueue(msg.uid); return {ok:true}; }
+    if(msg.t==='reserve') {
+        const id=String(msg.id||'');
+        if(!ID_RE.test(id)) return {ok:false,reason:'invalid'};
+        if(notPlayableVideoIds.has(id)) return {ok:false,reason:'embed_disabled'};
+        try {
+            const r=await fetch('/api/search?check='+encodeURIComponent(id)); const d=await r.json(); const v=d.result;
+            if(!r.ok||!v) throw new Error('verify');
+            if(v.playable!==true) return {ok:false,reason:v.reason||'unverified'};
+            const ok=reserveSong(v.title||'Untitled',id,false); return {ok,reason:ok?'':'full'};
+        } catch(e){ return {ok:false,reason:'unverified'}; }
+    }
+    return {ok:false,reason:'invalid'};
+}
+async function cloudTick() {
+    if(cloudBusy||!cloudKey) return;
+    cloudBusy=true;
     try {
-        const r = await fetch('/api/search?check=' + encodeURIComponent(id));
-        const d = await r.json().catch(() => null);
-        const v = d && d.result;
-        if (!r.ok || !v) throw new Error('verify failed');
-        if (v.playable !== true) { reply(false, v.playable === false ? (v.reason || 'unavailable') : 'unverified'); return; }
-        // Title comes from the server check, not from the phone.
-        const ok = reserveSong(v.title || 'Untitled', id, false);
-        reply(ok, ok ? '' : 'full');
-    } catch (e) {
-        reply(false, 'unverified');
-    }
-}
-
-// Signaling may disconnect while existing WebRTC data channels remain healthy.
-// Never destroy a live peer just because the signaling server is unavailable.
-function destroyPeer() {
-    clearTimeout(peerRetryTimer);
-    const old = peer; peer = null;
-    if (old) { try { old.destroy(); } catch (e) { /* ignore */ } }
-}
-function schedulePeerRestart(ms) {
-    clearTimeout(peerRetryTimer);
-    peerRetryTimer = setTimeout(() => {
-        if (!peer) { startRemote(); return; }
-        const p = peer;
-        if (p.destroyed) { peer = null; startRemote(); return; }
-        if (p.disconnected && !p.open) {
-            try { p.reconnect(); } catch (e) { schedulePeerRestart(5000); }
+        const d=await cloudApi({op:'host_poll',key:cloudKey});
+        for(const c of d.commands||[]) {
+            if(!processed.has(c.id)) processed.set(c.id,await executeRemote(c.payload));
+            await cloudApi({op:'host_ack',key:cloudKey,id:c.id,result:processed.get(c.id)});
         }
-    }, ms);
+        // Always refresh heartbeat and state, including after a reconnect.
+        cloudDirty=false; await cloudApi({op:'host_state',key:cloudKey,state:stateSnapshot()});
+        badge((d.clients||0)+' CONNECTED',true);
+    } catch(e){ badge(e.status===403?'HOST KEY INVALID':'OFFLINE / RETRY',false); if(e.status===403){cloudKey=''; try{sessionStorage.removeItem('vk_host_key');}catch(_){} } }
+    finally {cloudBusy=false;}
 }
 function startRemote() {
-    if (typeof Peer === 'undefined') { const b = document.getElementById('remote-badge'); if (b) b.textContent = '📱 REMOTE: HINDI NA-LOAD'; return; }
-    if (peer) return;
-    let p;
-    try { p = new Peer(roomInfo.room); } catch (e) { console.warn('Peer init failed:', e); schedulePeerRestart(5000); return; }
-    peer = p;
-    p.on('open', () => { if (peer !== p) return; clearTimeout(peerRetryTimer); peerRetry = 0; setRemoteBadge(); });
-    p.on('connection', c => { if (peer === p) acceptConn(c); else c.close(); });
-    p.on('disconnected', () => {
-        if (peer !== p) return;
-        setRemoteBadge();
-        schedulePeerRestart(3000);
-    });
-    p.on('close', () => {
-        if (peer !== p) return;
-        peer = null;
-        peerRetry++;
-        setRemoteBadge();
-        schedulePeerRestart(Math.min(30000, 3000 * peerRetry));
-    });
-    p.on('error', err => {
-        if (peer !== p) return;
-        console.warn('Peer error:', err && err.type);
-        // PeerJS destroys the peer on some fatal errors. Keep the same room
-        // and PIN so phones can reconnect without rescanning the QR.
-        if (p.destroyed) {
-            peer = null;
-            peerRetry++;
-            schedulePeerRestart(Math.min(30000, 3000 * peerRetry));
-        } else if (p.disconnected) {
-            schedulePeerRestart(5000);
-        }
-        setRemoteBadge();
-    });
-    setRemoteBadge();
+    try{cloudKey=sessionStorage.getItem('vk_host_key')||'';}catch(e){}
+    if(!cloudKey) { badge('HOST KEY REQUIRED',false); return; }
+    clearInterval(cloudTimer); cloudTick(); cloudTimer=setInterval(cloudTick,3000);
 }
 function resetRemote() {
-    if (!confirm('I-restart ang remote host? Pareho pa rin ang QR/PIN.')) return;
-    remoteConns.forEach(c => { try { c.close(); } catch (e) {} });
-    remoteConns = [];
-    destroyPeer();
-    roomInfo = loadRoom();
-    refreshQr();
-    setRemoteBadge();
+    const k=prompt('Ilagay ang HOST_KEY ng Cloudflare (PC host only):');
+    if(!k) return;
+    cloudKey=k.trim(); try{sessionStorage.setItem('vk_host_key',cloudKey);}catch(e){}
     startRemote();
 }
 </script>

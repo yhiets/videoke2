@@ -38,7 +38,7 @@ body{background:#090e18;color:#fff;font-family:Arial,sans-serif;padding:16px}
 
 <section class="panel">
   <div class="brand">🎤 NinzZ PHONE REMOTE</div>
-  <div class="muted text-center">Direct phone ↔ PC connection</div>
+  <div class="muted text-center">Cloud remote connection</div>
   <div id="now" class="text-center mt-2" style="font-size:.85rem">Wala pang kumakanta</div>
   <button id="next" class="btn btn-info fw-bold w-100 mt-3" data-cmd="next">⏭ NEXT SONG</button>
   <div class="row g-2 mt-1">
@@ -68,137 +68,59 @@ body{background:#090e18;color:#fff;font-family:Arial,sans-serif;padding:16px}
 
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
 <script>
 'use strict';
-const ID_RE = /^[A-Za-z0-9_-]{11}$/;
-const ROOM_RE = /^ninzvk-[a-z0-9]{12}$/;
-const CONN_KEY = 'ninz_remote_conn_v1';
-const REASON_TEXT = {
-    embed_disabled: 'Bawal i-embed ng owner — hindi mape-play',
-    unavailable: 'Private / tinanggal / hindi available',
-    live: 'Live stream o premiere — hindi puwede sa pila',
-    unverified: 'Hindi ma-verify kung playable — i-search ulit',
-    invalid: 'Maling kanta',
-    duplicate: 'Kaka-reserve lang nito',
-    full: 'Puno na ang pila'
-};
-
-let room = '', pin = '';
-let peer = null, conn = null, authed = false, retryTimer = null, pingTimer = null, lastSeen = 0, connectTimer = null;
-let searchTimer = null, searchSeq = 0, searchAbort = null;
-const pending = {}; // video id -> reserve button waiting for the PC's answer
-let lastState = null;
-
-function $(id) { return document.getElementById(id); }
-function loadConn() { try { return JSON.parse(localStorage.getItem(CONN_KEY) || 'null'); } catch (e) { return null; } }
-function saveConn(v) { try { if (v) localStorage.setItem(CONN_KEY, JSON.stringify(v)); else localStorage.removeItem(CONN_KEY); } catch (e) { /* ignore */ } }
-function setConn(text, cls) { const e = $('conn-state'); e.textContent = text; e.className = cls; }
-function setControlsEnabled(on) { document.querySelectorAll('[data-cmd]').forEach(b => { b.disabled = !on; }); }
-
-/* ---------- connection ---------- */
-function cleanup() {
-    clearTimeout(retryTimer); retryTimer = null; clearTimeout(connectTimer); clearInterval(pingTimer);
-    authed = false;
-    Object.keys(pending).forEach(id => { const b = pending[id]; delete pending[id]; if (b && b.isConnected) { b.textContent = '✖ Reconnect'; setTimeout(() => resetBtn(b), 1500); } });
-    setControlsEnabled(false);
-    const c = conn, p = peer;
-    conn = null; peer = null; // clear first so close/error handlers of the old objects are ignored
-    if (c) { try { c.close(); } catch (e) { /* ignore */ } }
-    if (p) { try { p.destroy(); } catch (e) { /* ignore */ } }
+/* Cloud remote: independent per-browser session, no direct PC connection. */
+// Set this to your deployed Worker URL (see CLOUDFLARE_SETUP.md).
+const CLOUDFLARE_REMOTE_URL = 'https://YOUR-WORKER.YOUR-SUBDOMAIN.workers.dev/remote';
+const ID_RE=/^[A-Za-z0-9_-]{11}$/, ROOM_RE=/^ninzvk-[a-z0-9]{12}$/;
+const CONN_KEY='ninz_remote_conn_v2';
+const REASON_TEXT={embed_disabled:'Bawal i-embed ng owner',unavailable:'Private / unavailable',live:'Live stream',unverified:'Hindi ma-verify',invalid:'Maling kanta',full:'Puno na ang pila'};
+let room='',pin='',client='',token='',authed=false, timer=null, busy=false, generation=0, searchTimer=null,searchSeq=0,searchAbort=null;
+const pending={};
+function $(id){return document.getElementById(id);}
+function loadConn(){try{return JSON.parse(localStorage.getItem(CONN_KEY)||localStorage.getItem('ninz_remote_conn_v1')||'null');}catch(e){return null;}}
+function saveConn(v){try{if(v)localStorage.setItem(CONN_KEY,JSON.stringify(v));else{localStorage.removeItem(CONN_KEY);localStorage.removeItem('ninz_remote_conn_v1');}}catch(e){}}
+function uid(){const a=new Uint8Array(16);crypto.getRandomValues(a);return Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');}
+function setConn(t,c){$('conn-state').textContent=t;$('conn-state').className=c;}
+function setControlsEnabled(on){document.querySelectorAll('[data-cmd]').forEach(b=>b.disabled=!on);}
+function showJoin(msg){$('join-panel').style.display='block';$('room-input').value=room;$('pin-input').value='';setConn(msg,'bad');}
+async function api(data){const r=await fetch(CLOUDFLARE_REMOTE_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room,client,token,...data}),cache:'no-store',signal:AbortSignal.timeout(15000)});const d=await r.json();if(!r.ok){const e=new Error(d.error||'cloud');e.status=r.status;throw e;}return d;}
+function cleanup(){generation++;clearTimeout(timer);timer=null;authed=false;setControlsEnabled(false);Object.keys(pending).forEach(id=>{const p=pending[id];delete pending[id];if(p.button){p.button.textContent='✖ Reconnect';setTimeout(()=>resetBtn(p.button),1500);}});}
+function schedule(ms){clearTimeout(timer);timer=setTimeout(poll,ms);}
+async function connect(){
+    cleanup();const g=generation;
+    if(!ROOM_RE.test(room)||!/^\d{6}$/.test(pin)){showJoin('Ilagay ang tamang Room at PIN.');return;}
+    setConn('Connecting sa cloud...','wait');
+    try{
+        if(!client)client=uid();
+        if(!token){const d=await api({op:'join',pin});if(g!==generation)return;token=d.token;saveConn({room,pin,client,token});}
+        if(g===generation)schedule(0);
+    }catch(e){if(g!==generation)return;if(e.status===403){saveConn(null);token='';showJoin('Maling PIN.');}else{setConn('Cloud offline. Susubukan ulit...','wait');timer=setTimeout(connect,5000);}}
 }
-function scheduleRetry(msg, ms) {
-    // Tear down only this phone's failed session; one retry timer per phone.
-    cleanup();
-    setConn(msg, 'wait');
-    retryTimer = setTimeout(() => { retryTimer = null; connect(); }, ms || 4000);
+async function poll(){
+    if(busy){schedule(1000);return;} const g=generation;busy=true;
+    try{
+        const d=await api({op:'poll',ids:Object.keys(pending)});if(g!==generation)return;
+        const seen=d.room&&d.room.seen&&Date.now()-Date.parse(d.room.seen)<20000;
+        authed=!!seen;setControlsEnabled(authed);setConn(authed?'✔ Connected via cloud':'PC offline / waiting... ',authed?'ok':'wait');
+        if(d.room&&d.room.state&&d.room.state.t==='state')renderState(d.room.state);
+        for(const r of d.results||[]){if(!r.result)continue;const p=pending[r.id];if(!p)continue;delete pending[r.id];if(p.button){p.button.textContent=r.result.ok?'✔ Naidagdag':'✖ '+(REASON_TEXT[r.result.reason]||'Hindi naidagdag');setTimeout(()=>resetBtn(p.button),1800);}}
+    }catch(e){if(g!==generation)return;authed=false;setControlsEnabled(false);setConn('Offline. Nagre-reconnect...','wait');if(e.status===403){token='';busy=false;connect();return;}}
+    finally{busy=false;if(g===generation)schedule(3000);}
 }
-function connect() {
-    cleanup();
-    if (!ROOM_RE.test(room) || !/^\d{6}$/.test(pin)) { showJoin('Ilagay ang tamang Room at 6-digit PIN.'); return; }
-    if (typeof Peer === 'undefined') { setConn('Hindi ma-load ang PeerJS. Check ang internet.', 'bad'); retryTimer = setTimeout(() => location.reload(), 8000); return; }
-    setConn('Connecting sa PC...', 'wait');
-    let p;
-    try { p = new Peer(); } catch (e) { scheduleRetry('Hindi makapag-connect. Susubukan ulit...'); return; }
-    peer = p;
-    connectTimer = setTimeout(() => { if (!authed && peer === p) scheduleRetry('Walang sagot ang PC. Bukas ba ang videoke page? Susubukan ulit...'); }, 15000);
-    p.on('open', () => {
-        if (peer !== p) return;
-        const c = p.connect(room, { serialization: 'json', reliable: true });
-        conn = c;
-        c.on('open', () => { if (conn === c) { try { c.send({ t: 'hello', pin: pin }); } catch (e) { /* ignore */ } } });
-        c.on('data', d => { if (conn === c) onData(d); });
-        c.on('close', () => { if (conn === c && peer === p) scheduleRetry('Naputol ang connection. Nagre-reconnect...', 2500); });
-        c.on('error', () => { if (conn === c && peer === p) scheduleRetry('May error sa connection. Nagre-reconnect...'); });
-    });
-    p.on('error', err => {
-        if (peer !== p) return;
-        if (authed && conn && conn.open) { setConn('✔ Connected sa PC (signaling offline)', 'ok'); return; }
-        if (err && err.type === 'peer-unavailable') scheduleRetry('Hindi makita ang PC. Bukas ba ang videoke page / tama ba ang Room?', 5000);
-        else scheduleRetry('Connection error (' + (err && err.type) + '). Susubukan ulit...', 5000);
-    });
-    p.on('disconnected', () => {
-        if (peer !== p) return;
-        // A signaling outage does not necessarily close the data channel.
-        if (authed && conn && conn.open) {
-            setConn('✔ Connected sa PC (signaling offline)', 'ok');
-            return;
-        }
-        scheduleRetry('Nawala ang connection sa server. Susubukan ulit...');
-    });
+async function send(obj,button){
+    if(!authed)return false;const g=generation,id=uid();
+    if(Object.keys(pending).length>=20)return false;
+    pending[id]={button,at:Date.now()};
+    try{await api({op:'send',id,payload:obj});if(g!==generation)return false;
+        setTimeout(()=>{const p=pending[id];if(!p)return;delete pending[id];if(p.button){p.button.textContent='✖ Walang sagot';setTimeout(()=>resetBtn(p.button),1500);}},30000);return true;
+    }catch(e){delete pending[id];setConn('Hindi naipadala. Subukan ulit.','bad');return false;}
 }
-function onData(d) {
-    if (!d || typeof d !== 'object') return;
-    lastSeen = Date.now();
-    if (d.t === 'welcome') {
-        authed = true;
-        clearTimeout(connectTimer);
-        setConn('✔ Connected sa PC', 'ok');
-        setControlsEnabled(true);
-        clearInterval(pingTimer);
-        pingTimer = setInterval(() => {
-            if (!authed || !conn) return;
-            if (Date.now() - lastSeen > 25000) { scheduleRetry('Walang response ang PC. Nagre-reconnect...', 1000); return; }
-            try { conn.send({ t: 'ping' }); } catch (e) { scheduleRetry('Nagre-reconnect...', 1000); }
-        }, 8000);
-    } else if (d.t === 'pong') {
-        // Any received message refreshes lastSeen.
-    } else if (d.t === 'rejected') {
-        if (d.reason === 'pin') { saveConn(null); cleanup(); showJoin('Maling PIN. Subukan ulit.'); }
-        else if (d.reason === 'locked') scheduleRetry('Masyadong maraming maling PIN. Maghintay ng 1 minuto.', 60000);
-        else if (d.reason === 'full') scheduleRetry('Puno na ang remote connections sa PC.', 15000);
-    } else if (d.t === 'state') {
-        renderState(d);
-    } else if (d.t === 'reserved') {
-        const id = String(d.id || '');
-        const b = pending[id];
-        if (!b) return;
-        delete pending[id];
-        if (d.ok) { b.textContent = '✔ Naidagdag'; setTimeout(() => resetBtn(b), 1500); }
-        else { b.textContent = '✖ ' + (REASON_TEXT[d.reason] || 'Hindi naidagdag'); setTimeout(() => resetBtn(b), 2500); }
-    }
-}
-function send(obj) {
-    if (!authed || !conn || !conn.open) return false;
-    try { conn.send(obj); return true; } catch (e) { return false; }
-}
-
-/* ---------- UI: controls + state ---------- */
-function showJoin(msg) {
-    $('join-panel').style.display = 'block';
-    $('room-input').value = room; $('pin-input').value = '';
-    setConn(msg || '', 'bad');
-}
-document.querySelectorAll('[data-cmd]').forEach(b => { b.onclick = () => { if (!send({ t: 'cmd', action: b.dataset.cmd })) setConn('Hindi pa connected.', 'bad'); }; });
-$('join-btn').onclick = () => {
-    room = $('room-input').value.trim().toLowerCase(); pin = $('pin-input').value.trim();
-    if (!ROOM_RE.test(room) || !/^\d{6}$/.test(pin)) { setConn('Mali ang Room o PIN format.', 'bad'); return; }
-    saveConn({ room, pin });
-    $('join-panel').style.display = 'none';
-    connect();
-};
-$('forget').onclick = () => { saveConn(null); cleanup(); room = ''; pin = ''; showJoin('Ilagay ang bagong Room at PIN.'); };
-
+document.querySelectorAll('[data-cmd]').forEach(b=>{b.onclick=()=>send({t:'cmd',action:b.dataset.cmd});});
+$('join-btn').onclick=()=>{room=$('room-input').value.trim().toLowerCase();pin=$('pin-input').value.trim();if(!ROOM_RE.test(room)||!/^\d{6}$/.test(pin)){setConn('Mali ang Room o PIN.','bad');return;}client='';token='';$('join-panel').style.display='none';connect();};
+$('forget').onclick=()=>{cleanup();saveConn(null);room='';pin='';client='';token='';showJoin('Ilagay ang bagong Room at PIN.');};
 function renderState(s) {
     lastState = s;
     $('now').textContent = s.now && s.now.title ? '🎵 ' + s.now.title : 'Wala pang kumakanta';
@@ -258,13 +180,12 @@ function renderResults(box, songs) {
         if (s.playable === true) {
             st.textContent = (s.duration ? s.duration + ' • ' : '') + 'Verified playable ✔';
             b.textContent = 'RESERVE';
-            b.onclick = () => {
+            b.onclick = async () => {
                 if (b.disabled) return;
                 if (!authed) { st.textContent = 'Hindi pa connected sa PC.'; return; }
                 b.disabled = true; b.textContent = '...';
-                pending[id] = b;
-                if (!send({ t: 'reserve', id })) { delete pending[id]; resetBtn(b); return; }
-                setTimeout(() => { if (pending[id] === b) { delete pending[id]; b.textContent = '✖ Walang sagot'; setTimeout(() => resetBtn(b), 2000); } }, 15000);
+                if (!await send({ t: 'reserve', id }, b)) { resetBtn(b); return; }
+
             };
         } else {
             row.classList.add('song-unavailable');
@@ -277,35 +198,14 @@ function renderResults(box, songs) {
     if (!shown) box.textContent = 'Walang nahanap.';
 }
 
-// Mobile browsers can suspend timers in the background. On return, probe
-// the existing channel first instead of discarding a healthy connection.
-function resumeRemote() {
-    if (document.hidden || !room || !pin) return;
-    if (authed && conn && conn.open) {
-        lastSeen = Date.now();
-        try { conn.send({ t: 'ping' }); conn.send({ t: 'sync' }); } catch (e) {
-            scheduleRetry('Nagre-reconnect...', 1000);
-        }
-    } else if (!peer && !retryTimer) {
-        connect();
-    }
-}
-document.addEventListener('visibilitychange', resumeRemote);
-window.addEventListener('online', resumeRemote);
-
-/* ---------- start ---------- */
-(function init() {
-    setControlsEnabled(false);
-    const hp = new URLSearchParams(location.hash.slice(1));
-    const hr = (hp.get('room') || '').toLowerCase(), hpin = hp.get('pin') || '';
-    if (ROOM_RE.test(hr) && /^\d{6}$/.test(hpin)) {
-        room = hr; pin = hpin; saveConn({ room, pin });
-        history.replaceState(null, '', location.pathname); // hide PIN from the address bar
-    } else {
-        const c = loadConn();
-        if (c && ROOM_RE.test(String(c.room)) && /^\d{6}$/.test(String(c.pin))) { room = c.room; pin = c.pin; }
-    }
-    if (room && pin) connect(); else showJoin('Ilagay ang Room at PIN, o i-scan ang QR sa PC.');
+// Polling resumes automatically after network or browser suspension.
+function resumeRemote(){if(document.hidden||!room||!pin)return;if(!busy){clearTimeout(timer);if(token)poll();else connect();}}
+document.addEventListener('visibilitychange',resumeRemote);window.addEventListener('online',resumeRemote);
+(function init(){
+ setControlsEnabled(false);const hp=new URLSearchParams(location.hash.slice(1));const hr=(hp.get('room')||'').toLowerCase(), hpin=hp.get('pin')||'';const c=loadConn();
+ if(ROOM_RE.test(hr)&&/^\d{6}$/.test(hpin)){room=hr;pin=hpin;if(c&&c.room===room&&c.pin===pin){client=c.client||'';token=c.token||'';}saveConn({room,pin,client,token});history.replaceState(null,'',location.pathname);}
+ else if(c&&ROOM_RE.test(String(c.room))&&/^\d{6}$/.test(String(c.pin))){room=c.room;pin=c.pin;client=c.client||'';token=c.token||'';}
+ if(room&&pin)connect();else showJoin('Ilagay ang Room at PIN, o i-scan ang QR sa PC.');
 })();
 </script>
 </body>

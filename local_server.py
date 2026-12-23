@@ -23,6 +23,9 @@ class LocalHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_POST(self):
+        self._send(404, b'Use the Cloudflare remote endpoint', 'text/plain')
+
     def do_GET(self):
         url = urllib.parse.urlparse(self.path)
         if url.path == '/api/search':

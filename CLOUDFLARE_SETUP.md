@@ -1,0 +1,11 @@
+# Cloudflare remote setup
+
+The website stays on Vercel; only remote messaging moves to Cloudflare. No Supabase is required. You need a Cloudflare account and a deployed HTTPS website. Use a single host PC per room.
+
+1. Install Node.js LTS. In a terminal, open `cloudflare` and run `npx wrangler login`.
+2. Edit `wrangler.toml`: replace ALLOWED_ORIGIN with the exact website origin, e.g. `https://my-videoke.vercel.app` (no trailing slash). Preview URLs are not automatically allowed.
+3. Run `npx wrangler deploy` to create the Worker and SQLite Durable Object. Set secrets with `npx wrangler secret put HOST_KEY`, `npx wrangler secret put TOKEN_SECRET`, and `npx wrangler secret put ROOM_PIN`. Use different random secrets (HOST_KEY at least 24 characters, TOKEN_SECRET at least 32); ROOM_PIN must be six digits. Never commit secrets. The existing fixed QR uses PIN 684291: set ROOM_PIN to 684291 to retain it. For a new PIN change FIXED_PIN in index.html to match, and rescan the new QR on phones. The QR contains the PIN; share only with trusted users.
+4. Copy the deployed Worker URL plus `/remote` into CLOUDFLARE_REMOTE_URL in both index.html and remote.html. Deploy the website to Vercel (existing api/search.py remains). Remove old Supabase variables if unused. Do not put HOST_KEY or TOKEN_SECRET in source files.
+5. Open the website on the PC, select Configure Cloud Host, enter HOST_KEY. This is stored in sessionStorage; enter again if the browser session ends. Open Phone Remote QR and scan on each phone. Each browser stores its own token in localStorage. The PC must remain open and online. Clearing browser data or changing origin requires pairing again. Change the PIN and TOKEN_SECRET if access must be revoked; update the QR PIN and rescan.
+
+This implementation uses HTTP polling (not direct WebRTC or WebSockets). Host and phones poll every 3 seconds. Cloudflare Durable Objects persist state; free quotas and service availability still apply. Browser background throttling and network outages can interrupt service. Commands expire after 30 seconds; if a host restarts after executing a command but before acknowledgement, a command may be repeated. Test with two phones on different networks before production use. See Cloudflare dashboard for usage and errors.
