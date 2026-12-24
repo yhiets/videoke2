@@ -389,7 +389,7 @@
                 <div id="qr-url" class="text-muted" style="font-size:.6rem;word-break:break-all;"></div>
                 <div id="qr-warn" class="text-danger" style="font-size:.65rem;"></div>
                 <div class="text-muted mt-1" style="font-size:.62rem;">Permanenteng QR. I-share lamang sa mga pinagkakatiwalaan; walang PIN na ita-type.</div>
-                <button type="button" class="btn btn-outline-danger btn-sm py-0 mt-1" style="font-size:.7rem;" onclick="resetRemote()">🔑 Configure Cloud Host</button>
+                <button type="button" class="btn btn-outline-danger btn-sm py-0 mt-1" style="font-size:.7rem;" onclick="resetRemote()">🔑 Pair / repair host</button>
             </div>
 
             <div class="search-section d-flex flex-column" style="min-height:0; flex:1.2; gap:4px;">
@@ -839,9 +839,11 @@ const CLOUDFLARE_REMOTE_URL = 'https://videoke2.yhiets.workers.dev/remote';
 const ROOM_KEY = 'ninz_videoke_room_v1';
 const FIXED_ROOM = 'ninzvk-7f3c9a21b8d4';
 const REMOTE_CMDS = ['play','pause','stop','next','volume_up','volume_down'];
-let roomInfo = null, cloudTimer = null, cloudBusy = false, cloudDirty = true, cloudKey = '';
+let roomInfo = null, cloudTimer = null, cloudBusy = false, cloudDirty = true, cloudKey = '', hostSession = '';
+const HOST_SESSION_KEY='vk_cloud_host_session_v1';
+const INVITE_CACHE_KEY='vk_cloud_invite_v1';
 const processed = new Map();
-function loadRoom() { return {room:FIXED_ROOM,invite:''}; }
+function loadRoom() { let invite=''; try{invite=localStorage.getItem(INVITE_CACHE_KEY)||'';}catch(e){} return {room:FIXED_ROOM,invite:/^[a-f0-9]{64}$/.test(invite)?invite:''}; }
 function remoteUrl() { return location.origin + '/remote.html#room=' + roomInfo.room + '&invite=' + roomInfo.invite; }
 function toggleQRCode() { const q=document.getElementById('qr-box-container'); q.style.display=q.style.display==='block'?'none':'block'; }
 function refreshQr() {
@@ -850,7 +852,7 @@ function refreshQr() {
     document.getElementById('qr-url').textContent=location.origin+'/remote.html (Room: '+roomInfo.room+')';
     document.getElementById('qr-warn').textContent=/^(localhost|127\.|\[?::1)/.test(location.hostname)?'Gamitin ang deployed website URL para sa remote.':'';
     img.style.display='none'; fb.textContent='';
-    if(!roomInfo.invite){fb.textContent='Configure Cloud Host muna.';return;}
+    if(!roomInfo.invite){fb.textContent='Hindi pa paired ang PC. Gamitin ang Pair / repair host.';return;}
     try { const q=qrcode(0,'M'); q.addData(url); q.make(); img.src=q.createDataURL(4,2); img.style.display='inline-block'; }
     catch(e) { fb.textContent='Hindi ma-load ang QR library.'; }
 }
@@ -882,32 +884,44 @@ async function executeRemote(msg) {
     return {ok:false,reason:'invalid'};
 }
 async function cloudTick() {
-    if(cloudBusy||!cloudKey) return;
+    if(cloudBusy||!hostSession) return;
     cloudBusy=true;
     try {
-        const d=await cloudApi({op:'host_poll',key:cloudKey});
-        if(d.invite && roomInfo.invite!==d.invite){roomInfo.invite=d.invite;refreshQr();}
+        const d=await cloudApi({op:'host_poll',hostToken:hostSession});
+        if(d.invite && roomInfo.invite!==d.invite){roomInfo.invite=d.invite;try{localStorage.setItem(INVITE_CACHE_KEY,d.invite);}catch(e){}refreshQr();}
         for(const c of d.commands||[]) {
             if(!processed.has(c.id)) processed.set(c.id,await executeRemote(c.payload));
-            await cloudApi({op:'host_ack',key:cloudKey,id:c.id,result:processed.get(c.id)});
+            await cloudApi({op:'host_ack',hostToken:hostSession,id:c.id,result:processed.get(c.id)});
         }
         // Always refresh heartbeat and state, including after a reconnect.
-        cloudDirty=false; await cloudApi({op:'host_state',key:cloudKey,state:stateSnapshot()});
+        cloudDirty=false; await cloudApi({op:'host_state',hostToken:hostSession,state:stateSnapshot()});
         badge((d.clients||0)+' CONNECTED',true);
-    } catch(e){ badge(e.status===403?'HOST KEY INVALID':'OFFLINE / RETRY',false); if(e.status===403){cloudKey=''; try{sessionStorage.removeItem('vk_host_key');}catch(_){} } }
-    finally {cloudBusy=false;}
+    } catch(e){
+        if(e.status===403){badge('HOST PAIRING REQUIRED / CHECK ORIGIN',false);}
+        else if(e.status===503){badge('CLOUD CONFIG / SERVICE ERROR',false);}
+        else {badge('OFFLINE / RETRY',false);}
+    } finally {cloudBusy=false;}
 }
-function startRemote() {
-    try{cloudKey=sessionStorage.getItem('vk_host_key')||'';}catch(e){}
-    if(!cloudKey) { badge('HOST KEY REQUIRED',false); return; }
-    clearInterval(cloudTimer); cloudTick(); cloudTimer=setInterval(cloudTick,3000);
+async function pairHost(key) {
+    const d=await cloudApi({op:'host_pair',key});
+    if(!d.hostToken) throw new Error('pair');
+    hostSession=d.hostToken;
+    try{localStorage.setItem(HOST_SESSION_KEY,hostSession);sessionStorage.removeItem('vk_host_key');}catch(e){}
 }
-function resetRemote() {
-    const k=prompt('Ilagay ang HOST_KEY ng Cloudflare (PC host only):');
+async function startRemote() {
+    clearInterval(cloudTimer);
+    try{hostSession=localStorage.getItem(HOST_SESSION_KEY)||'';cloudKey=sessionStorage.getItem('vk_host_key')||'';}catch(e){}
+    if(!hostSession && cloudKey){try{await pairHost(cloudKey);cloudKey='';}catch(e){badge('PAIRING FAILED / CHECK SETTINGS',false);}}
+    if(!hostSession){badge('HOST PAIRING REQUIRED',false);return;}
+    cloudTick();cloudTimer=setInterval(cloudTick,3000);
+}
+async function resetRemote() {
+    const k=prompt('One-time PC pairing: ilagay ang HOST_KEY. Hindi ito kailangan sa phone.');
     if(!k) return;
-    cloudKey=k.trim(); try{sessionStorage.setItem('vk_host_key',cloudKey);}catch(e){}
-    startRemote();
+    try{await pairHost(k.trim());cloudKey='';await startRemote();}
+    catch(e){badge('PAIR FAILED / CHECK ORIGIN AND KEY',false);alert('Hindi ma-pair. I-check ang ALLOWED_ORIGIN, Worker deployment at HOST_KEY.');}
 }
+
 </script>
 </body>
 </html>

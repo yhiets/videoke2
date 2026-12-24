@@ -5,6 +5,7 @@ const json=(status,data)=>Response.json(data,{status,headers:{'Cache-Control':'n
 const valid=p=>p&&typeof p==='object'&&((p.t==='cmd'&&COMMANDS.has(p.action))||(p.t==='reserve'&&typeof p.id==='string'&&/^[A-Za-z0-9_-]{11}$/.test(p.id))||(p.t==='remove'&&typeof p.uid==='string'&&p.uid.length>0&&p.uid.length<=100));
 async function equal(a,b){if(typeof a!=='string'||typeof b!=='string')return false; const enc=new TextEncoder(); const x=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(a))),y=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(b)));let d=0;for(let i=0;i<x.length;i++)d|=x[i]^y[i];return d===0;}
 async function invite(env){return token(env,'qr-invite-v1');}
+async function hostToken(env){return token(env,'host-device-v1');}
 async function token(env,client){const e=new TextEncoder();const k=await crypto.subtle.importKey('raw',e.encode(env.TOKEN_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);const s=await crypto.subtle.sign('HMAC',k,e.encode(ROOM+':'+client));return Array.from(new Uint8Array(s),b=>b.toString(16).padStart(2,'0')).join('');}
 export default {async fetch(req,env){
  const origin=req.headers.get('Origin');const allowed=env.ALLOWED_ORIGIN;
@@ -27,8 +28,12 @@ export class Room {
   if(typeof c!=='string'||!ID.test(c)||!await equal(d.invite,await invite(this.env)))return json(403,{error:'pin'});
   return json(200,{token:await token(this.env,c)});
  }
- if(['host_poll','host_ack','host_state'].includes(op)){
+ if(op==='host_pair'){
   if(!await equal(d.key,this.env.HOST_KEY))return json(403,{error:'host'});
+  return json(200,{hostToken:await hostToken(this.env)});
+ }
+ if(['host_poll','host_ack','host_state'].includes(op)){
+  if(!await equal(d.hostToken,await hostToken(this.env))&&!await equal(d.key,this.env.HOST_KEY))return json(403,{error:'host'});
   if(op==='host_state'){if(!d.state||typeof d.state!=='object'||JSON.stringify(d.state).length>150000)return json(400,{error:'state'});await this.s.put('state',{state:d.state,seen:new Date(now).toISOString()});return json(200,{ok:true});}
   if(op==='host_ack'){if(typeof d.id!=='string'||!ID.test(d.id)||!d.result||typeof d.result!=='object'||JSON.stringify(d.result).length>2000)return json(400,{error:'id'});const k='cmd:'+d.id;const row=await this.s.get(k);if(row&&!row.result){row.result=d.result;await this.s.put(k,row);}return json(200,{ok:true});}
   const rows=await this.s.list({prefix:'cmd:'});const commands=[];let clients=0;
