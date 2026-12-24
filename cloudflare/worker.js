@@ -8,16 +8,36 @@ async function invite(env){return token(env,'qr-invite-v1');}
 async function hostToken(env){return token(env,'host-device-v1');}
 async function token(env,client){const e=new TextEncoder();const k=await crypto.subtle.importKey('raw',e.encode(env.TOKEN_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);const s=await crypto.subtle.sign('HMAC',k,e.encode(ROOM+':'+client));return Array.from(new Uint8Array(s),b=>b.toString(16).padStart(2,'0')).join('');}
 export default {async fetch(req,env){
- const origin=req.headers.get('Origin');const allowed=env.ALLOWED_ORIGIN;
- if(!allowed||!origin||origin!==allowed)return json(403,{error:'origin'});
- const cors={'Access-Control-Allow-Origin':allowed,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Vary':'Origin','Cache-Control':'no-store'};
- if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
+ const origin=req.headers.get('Origin')||'';
+ // Keep the production Vercel origin as a safe default, while allowing
+ // additional exact origins through ALLOWED_ORIGIN (comma-separated).
+ const configured=String(env.ALLOWED_ORIGIN||'').split(',').map(v=>v.trim()).filter(Boolean);
+ const normalize=v=>{try{return new URL(v).origin;}catch{return '';}}; 
+ const allowedOrigins=new Set(['https://videoke2.vercel.app',...configured.map(normalize)].filter(Boolean));
+ const originAllowed=!!origin&&allowedOrigins.has(normalize(origin));
+ const cors=originAllowed?{
+  'Access-Control-Allow-Origin':origin,
+  'Access-Control-Allow-Methods':'POST, OPTIONS',
+  'Access-Control-Allow-Headers':'Content-Type',
+  'Access-Control-Max-Age':'86400',
+  'Vary':'Origin',
+  'Cache-Control':'no-store'
+ }:null;
+ // Preflight must be handled before route/method validation.
+ if(req.method==='OPTIONS'){
+  if(!originAllowed)return json(403,{error:'origin not allowed'});
+  return new Response(null,{status:204,headers:cors});
+ }
  let res;
- try{if(new URL(req.url).pathname!='/remote'||req.method!=='POST')res=json(404,{error:'route'});
- else if(!env.HOST_KEY||env.HOST_KEY.length<24||!env.TOKEN_SECRET||env.TOKEN_SECRET.length<32)res=json(503,{error:'configuration'});
- else {const id=env.ROOMS.idFromName(ROOM);res=await env.ROOMS.get(id).fetch(req);}}
- catch{res=json(503,{error:'cloud unavailable'});}
- const h=new Headers(res.headers);for(const [k,v] of Object.entries(cors))h.set(k,v);return new Response(res.body,{status:res.status,headers:h});
+ try{
+  if(!originAllowed)res=json(403,{error:'origin not allowed'});
+  else if(new URL(req.url).pathname!='/remote'||req.method!=='POST')res=json(404,{error:'route'});
+  else if(!env.HOST_KEY||env.HOST_KEY.length<24||!env.TOKEN_SECRET||env.TOKEN_SECRET.length<32)res=json(503,{error:'configuration'});
+  else {const id=env.ROOMS.idFromName(ROOM);res=await env.ROOMS.get(id).fetch(req);}
+ }catch{res=json(503,{error:'cloud unavailable'});}
+ if(!cors)return res;
+ const h=new Headers(res.headers);for(const [k,v] of Object.entries(cors))h.set(k,v);
+ return new Response(res.body,{status:res.status,headers:h});
 }};
 export class Room {
  constructor(ctx,env){this.ctx=ctx;this.env=env;this.s=ctx.storage;}
