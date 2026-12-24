@@ -1,5 +1,6 @@
-name = "videoke-remote"
+name = "videoke2"
 main = "worker.js"
+keep_vars = true
 compatibility_date = "2026-12-22"
 
 [[durable_objects.bindings]]
@@ -10,5 +11,4 @@ class_name = "Room"
 tag = "v1"
 new_sqlite_classes = ["Room"]
 
-[vars]
-ALLOWED_ORIGIN = "https://YOUR-PROJECT.vercel.app"
+## Set ALLOWED_ORIGIN in the Cloudflare dashboard (text variable).

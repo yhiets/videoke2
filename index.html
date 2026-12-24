@@ -385,10 +385,10 @@
                 <h6 class="text-warning mb-1" style="font-size: 0.75rem;">📱 I-SCAN GAMIT ANG PHONE</h6>
                 <img id="qr-img" alt="QR" class="bg-white p-1 rounded" style="width:150px;height:150px;image-rendering:pixelated;display:none;">
                 <div id="qr-fallback" class="small text-muted" style="font-size:.7rem;"></div>
-                <div class="small mt-1" style="font-size:.78rem;">PIN: <b id="qr-pin" class="text-warning" style="letter-spacing:2px;">------</b></div>
+                <div class="small mt-1" style="font-size:.78rem;">Access: <b id="qr-pin" class="text-warning" style="letter-spacing:2px;">------</b></div>
                 <div id="qr-url" class="text-muted" style="font-size:.6rem;word-break:break-all;"></div>
                 <div id="qr-warn" class="text-danger" style="font-size:.65rem;"></div>
-                <div class="text-muted mt-1" style="font-size:.62rem;">Permanenteng QR/PIN. Ang restart ay puputol sa mga phone; awtomatiko silang susubok kumonekta ulit.</div>
+                <div class="text-muted mt-1" style="font-size:.62rem;">Permanenteng QR. I-share lamang sa mga pinagkakatiwalaan; walang PIN na ita-type.</div>
                 <button type="button" class="btn btn-outline-danger btn-sm py-0 mt-1" style="font-size:.7rem;" onclick="resetRemote()">🔑 Configure Cloud Host</button>
             </div>
 
@@ -835,21 +835,22 @@ window.addEventListener('DOMContentLoaded', () => {
 
 /* Cloud remote: PC polls the server; phones never connect directly to the PC. */
 // Set this to your deployed Worker URL (see CLOUDFLARE_SETUP.md).
-const CLOUDFLARE_REMOTE_URL = 'https://YOUR-WORKER.YOUR-SUBDOMAIN.workers.dev/remote';
+const CLOUDFLARE_REMOTE_URL = 'https://videoke2.yhiets.workers.dev/remote';
 const ROOM_KEY = 'ninz_videoke_room_v1';
-const FIXED_ROOM = 'ninzvk-7f3c9a21b8d4', FIXED_PIN = '684291';
+const FIXED_ROOM = 'ninzvk-7f3c9a21b8d4';
 const REMOTE_CMDS = ['play','pause','stop','next','volume_up','volume_down'];
 let roomInfo = null, cloudTimer = null, cloudBusy = false, cloudDirty = true, cloudKey = '';
 const processed = new Map();
-function loadRoom() { return {room:FIXED_ROOM,pin:FIXED_PIN}; }
-function remoteUrl() { return location.origin + '/remote.html#room=' + roomInfo.room + '&pin=' + roomInfo.pin; }
+function loadRoom() { return {room:FIXED_ROOM,invite:''}; }
+function remoteUrl() { return location.origin + '/remote.html#room=' + roomInfo.room + '&invite=' + roomInfo.invite; }
 function toggleQRCode() { const q=document.getElementById('qr-box-container'); q.style.display=q.style.display==='block'?'none':'block'; }
 function refreshQr() {
     const url=remoteUrl(), img=document.getElementById('qr-img'), fb=document.getElementById('qr-fallback');
-    document.getElementById('qr-pin').textContent=roomInfo.pin;
+    document.getElementById('qr-pin').textContent=roomInfo.invite?'QR ONLY':'------';
     document.getElementById('qr-url').textContent=location.origin+'/remote.html (Room: '+roomInfo.room+')';
     document.getElementById('qr-warn').textContent=/^(localhost|127\.|\[?::1)/.test(location.hostname)?'Gamitin ang deployed website URL para sa remote.':'';
     img.style.display='none'; fb.textContent='';
+    if(!roomInfo.invite){fb.textContent='Configure Cloud Host muna.';return;}
     try { const q=qrcode(0,'M'); q.addData(url); q.make(); img.src=q.createDataURL(4,2); img.style.display='inline-block'; }
     catch(e) { fb.textContent='Hindi ma-load ang QR library.'; }
 }
@@ -885,6 +886,7 @@ async function cloudTick() {
     cloudBusy=true;
     try {
         const d=await cloudApi({op:'host_poll',key:cloudKey});
+        if(d.invite && roomInfo.invite!==d.invite){roomInfo.invite=d.invite;refreshQr();}
         for(const c of d.commands||[]) {
             if(!processed.has(c.id)) processed.set(c.id,await executeRemote(c.payload));
             await cloudApi({op:'host_ack',key:cloudKey,id:c.id,result:processed.get(c.id)});
