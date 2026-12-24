@@ -427,7 +427,7 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
 
-<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="/qr-local.js"></script>
 <script>
 'use strict';
 
@@ -845,15 +845,15 @@ const INVITE_CACHE_KEY='vk_cloud_invite_v1';
 const processed = new Map();
 function loadRoom() { let invite=''; try{invite=localStorage.getItem(INVITE_CACHE_KEY)||'';}catch(e){} return {room:FIXED_ROOM,invite:/^[a-f0-9]{64}$/.test(invite)?invite:''}; }
 function remoteUrl() { return location.origin + '/remote.html#room=' + roomInfo.room + '&invite=' + roomInfo.invite; }
-function toggleQRCode() { const q=document.getElementById('qr-box-container'); q.style.display=q.style.display==='block'?'none':'block'; }
+function toggleQRCode() { const q=document.getElementById('qr-box-container'); q.style.display=q.style.display==='block'?'none':'block'; if(q.style.display==='block'){refreshQr(); if(!hostSession) badge('PAIR HOST ONCE',false); } }
 function refreshQr() {
     const url=remoteUrl(), img=document.getElementById('qr-img'), fb=document.getElementById('qr-fallback');
     document.getElementById('qr-pin').textContent=roomInfo.invite?'QR ONLY':'------';
     document.getElementById('qr-url').textContent=location.origin+'/remote.html (Room: '+roomInfo.room+')';
     document.getElementById('qr-warn').textContent=/^(localhost|127\.|\[?::1)/.test(location.hostname)?'Gamitin ang deployed website URL para sa remote.':'';
     img.style.display='none'; fb.textContent='';
-    if(!roomInfo.invite){fb.textContent='Hindi pa paired ang PC. Gamitin ang Pair / repair host.';return;}
-    try { const q=qrcode(0,'M'); q.addData(url); q.make(); img.src=q.createDataURL(4,2); img.style.display='inline-block'; }
+    if(!roomInfo.invite){fb.textContent='Hindi pa paired ang PC. Pindutin ang Pair / repair host sa ibaba at ilagay ang HOST_KEY nang isang beses.';return;}
+    try { const q=qrcode(0,'M'); q.addData(url); q.make(); img.src=q.createDataURL(6,4); img.style.display='inline-block'; }
     catch(e) { fb.textContent='Hindi ma-load ang QR library.'; }
 }
 function badge(msg, ok) { const b=document.getElementById('remote-badge'); if(b){ b.className='badge '+(ok?'bg-success':'bg-secondary')+' px-3 py-2 shadow-sm'; b.textContent='📱 REMOTE: '+msg; } }
@@ -919,7 +919,7 @@ async function resetRemote() {
     const k=prompt('One-time PC pairing: ilagay ang HOST_KEY. Hindi ito kailangan sa phone.');
     if(!k) return;
     try{await pairHost(k.trim());cloudKey='';await startRemote();}
-    catch(e){badge('PAIR FAILED / CHECK ORIGIN AND KEY',false);alert('Hindi ma-pair. I-check ang ALLOWED_ORIGIN, Worker deployment at HOST_KEY.');}
+    catch(e){badge('PAIR FAILED / CHECK SETTINGS',false);document.getElementById('qr-fallback').textContent='Pairing failed: '+(e.status?'HTTP '+e.status:'network or CORS')+'. Check Worker URL, ALLOWED_ORIGIN at HOST_KEY.';}
 }
 
 </script>
